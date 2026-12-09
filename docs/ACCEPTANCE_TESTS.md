@@ -1,17 +1,17 @@
-# Acceptance checklist
+# V0.1 验收记录
 
-- [ ] Local browser opens; responsive Chinese patient UI; runtime mode visible.
-- [ ] Preset questions originate from verified data; independent custom question accepted only as supported by current mode.
-- [ ] Actual retrieved or historical evidence shows original passage, source title and known location; citation IDs link to correct cards; unknown pages marked unknown.
-- [ ] Offline replay accurately labeled; arbitrary unsupported questions unavailable; no silent fallback.
-- [ ] Live local retrieval and generation distinguished; missing model produces evidence-only view.
-- [ ] RAGFlow real request tested if service configured; otherwise explicitly not connected.
-- [ ] Plain language preserves conditions, population and professional roles; review status not equated with automatic verification.
-- [ ] Insufficient evidence and out-of-scope handling; no cross-question model memory.
-- [ ] Patient feedback visible to nurse; patient cannot edit answer or call nurse endpoint; ownership checks.
-- [ ] Nurse correction and reason appended; original answer preserved.
-- [ ] Records survive restart; real patient use excluded.
-- [ ] Frontend build and backend tests actually run; report commands and results.
-- [ ] No secrets, raw documents or private data staged; README and log accurate.
+| 验收项 | 实际结果 |
+| --- | --- |
+| 本地访问、中文页面和运行模式 | 开发前端和构建前端 HTTP 200。Chrome 查看桌面和 390 CSS 像素手机布局，页面无横向溢出 |
+| 预设问题与单轮输入 | 三个主题共九个问题，九题都在前三条候选中命中对应片段。开发题过滤和独立输入有自动化覆盖 |
+| 原文、出处与页码 | 三个 PDF 共六个取样页面已渲染核对。Chrome 展开 D12 第 5 页证据卡，并用非医学样本验证点击引用可展开对应卡片。自动测试检查未知页码和非法引用拒绝 |
+| 回放与生成状态 | 实际运行仅显示候选原文。非医学测试验证回放精确匹配、未知问题拒绝与模拟模型引用检查 |
+| RAGFlow | 页面显示未连接。模拟请求验证每题独立请求和稀疏数字引用映射。真实端点待联调 |
+| 适用条件、可读性与范围 | 页面展示适用条件，模型适配器有保留条件的生成指令。自动测试验证证据不足和超范围。医学准确性、可读性和临床适用性待专业评估 |
+| 反馈、角色与所有权 | Chrome 验证护士可见患者反馈。自动测试验证患者无权修改答复、访问护士接口或读写其他账号记录 |
+| 审阅与原答留存 | Chrome 验证标记需要复核和患者刷新。自动测试验证修订、审批、非法引用拒绝、版本冲突与保存原答 |
+| 持久化 | 实际服务重启后仍能读取证据、反馈与复核记录。隔离测试重启后仍能读取原答、反馈及三次审阅事件 |
+| 构建和依赖 | `npm.cmd ci` 和 `npm.cmd run build` 成功。后端 10 项测试通过，Starlette 的测试客户端报出一条依赖弃用提示 |
+| 私有文件排除 | `git check-ignore` 核对本地数据、PDF、SQLite、`.env`、依赖和构建目录 |
 
-Do not mark any item passed without evidence from a run or inspection. All items initially unchecked.
+以上为工程验收。实际模型服务和真实患者使用等待专业审查和授权。

@@ -1,9 +1,10 @@
-# Development log
+# 开发日志
 
-## Initialization
-- Requirements derived from supervisor meeting, project application and proposal; priority established.
-- Public GitHub repository selected by owner.
-- Local-first zero-new-spend plan agreed; RAGFlow remains a required future integration if currently unavailable.
-- Proposed data contract and local paths documented. Full pilot artifacts not yet located.
-- No runnable application, model connection, RAGFlow integration or clinical validation has been demonstrated at this stage.
-- Next: VS Code Codex environment inspection, locate actual pilot artifacts, implement P0 then P1, test and update this log with exact commands and outcomes.
+## 2026-12-10 · V0.1 本地演示
+
+- 克隆现有 `main` 并读完开发文档。Windows 有 Git 2.48.1 和 Python 3.12.6。系统 Node 13 无法运行 Vite，使用校验 SHA-256 后解压到 Git 忽略目录的 Node 24.24.0 和 npm 11.21.3。
+- 找到含 25 个 PDF 的本地压缩包及项目材料。核对三个核心 PDF，整理九条片段与九个问句，保留真实 DOI、PDF 页码和段落，完整 pilot 导出仍待交接。
+- 实现 React/Vite、FastAPI、SQLite、角色校验和会话、患者反馈、护士审阅及修订历史。当前运行本地 TF-IDF，生成服务未配置，RAGFlow 未连接。远程适配器只用模拟响应验证。
+- 后端测试发现单个常用词可触发候选展示，增加 n-gram 最低覆盖率后复测通过。Chrome 首次登录因 Vite 代理改写 Host 被拒绝。修复代理后完成登录、原文展开、反馈、护士复核和患者状态刷新，另核对手机排版和护士端编号在窄列中的可读性。
+- `npm.cmd ci`、`npm.cmd run build` 和 `python -X utf8 -m pytest -q backend/tests` 实际运行成功。后端 10 项测试通过，含一条 Starlette 测试客户端依赖弃用提示。浏览器实际记录保存在本地 SQLite，复核意见注明为软件演示。
+- 后续需要原始 pilot 导出及获准使用的模型或 RAGFlow 实例。医学内容和通俗表达有待专业评估。
