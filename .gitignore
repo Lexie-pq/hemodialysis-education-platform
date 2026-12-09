@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# FYP: local materials, credentials and frontend build
+.env.*
+!.env.example
+private_data/
+*.pdf
+*.doc
+*.docx
+*.db
+*.sqlite*
+*.pem
+*.key
+node_modules/
+.DS_Store
