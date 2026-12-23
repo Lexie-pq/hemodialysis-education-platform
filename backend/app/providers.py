@@ -1,4 +1,8 @@
 import json
+import logging
+import time
+from collections import deque
+from threading import Lock
 import re
 from typing import Protocol
 
@@ -23,6 +27,33 @@ INSTRUCTION = (
 )
 
 
+class RemoteCalls:
+    """Single-worker rolling budget. No automatic retries."""
+
+    def __init__(self, settings):
+        self.limit = settings.calls_per_minute
+        self.timestamps = deque()
+        self.lock = Lock()
+
+    def post(self, url, **kwargs):
+        with self.lock:
+            start = time.monotonic()
+            while self.timestamps and self.timestamps[0] <= start - 60:
+                self.timestamps.popleft()
+            if len(self.timestamps) >= self.limit:
+                raise ValueError("Remote request budget exceeded")
+            self.timestamps.append(start)
+        status = "transport_error"
+        try:
+            response = httpx.post(url, **kwargs)
+            status = response.status_code
+            return response
+        finally:
+            logging.getLogger("uvicorn.error").info(
+                "remote status=%s elapsed_ms=%d", status, (time.monotonic() - start) * 1000,
+            )
+
+
 class Provider(Protocol):
     @property
     def available(self) -> bool: ...
@@ -42,7 +73,8 @@ def no_result(disposition, message):
 
 
 def outside_scope(question: str) -> bool:
-    return not DIET.search(question) or bool(INDIVIDUAL.search(question))
+    risk = re.search(r"急救|昏迷|心脏骤停|晕倒|喘不上气|药量|开药|用药|处方", question)
+    return not DIET.search(question) or bool(INDIVIDUAL.search(question) or risk)
 
 
 def scope_result():
@@ -98,6 +130,7 @@ class LocalProvider:
     def __init__(self, corpus: Corpus, settings: Settings):
         self.corpus = corpus
         self.settings = settings
+        self.remote = RemoteCalls(settings)
         self.evidence = list(corpus.evidence.values())
         self.vectorizer = TfidfVectorizer(analyzer="char", ngram_range=(2, 3))
         self.matrix = self.vectorizer.fit_transform(
@@ -143,7 +176,7 @@ class LocalProvider:
             return ProviderResult(
                 disposition="service_error", message="生成服务暂不可用。以下为本地检索结果。", evidence=cards,
             )
-        if answer is None or not attach_citations(answer, cards):
+        if answer is None or not grounded(answer, cards):
             return ProviderResult(disposition="insufficient", message=NO_MATCH, evidence=cards)
         return ProviderResult(
             disposition="generated_local", message="模型根据本地检索证据生成", answer=answer, evidence=cards,
@@ -153,12 +186,14 @@ class LocalProvider:
     def generate(self, question, cards):
         evidence = [row.model_dump(mode="json", exclude={"cited"}) for row in cards]
         headers = {"Authorization": f"Bearer {self.settings.model_key}"} if self.settings.model_key else {}
-        response = httpx.post(
+        response = self.remote.post(
             f"{self.settings.model_url}/chat/completions",
             headers=headers,
             timeout=self.settings.timeout,
             json={
                 "model": self.settings.model_name,
+                "max_tokens": self.settings.max_tokens,
+                **({"enable_thinking": False} if self.settings.model_name.lower().startswith("qwen") else {}),
                 "messages": [
                     {"role": "system", "content": INSTRUCTION},
                     {"role": "user", "content": json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False)},
@@ -172,7 +207,9 @@ class LocalProvider:
         return None if parsed == {"answer": None} else AnswerText.model_validate(parsed)
 
 
-def attach_citations(answer: AnswerText, cards: list[EvidenceCard]) -> bool:
+def grounded(answer: AnswerText, cards: list[EvidenceCard]) -> bool:
+    if any(not re.search(r"\[\d+\]", line) for line in (answer.conclusion, *answer.explanation)):
+        return False
     cited = citation_numbers(answer)
     if not cited or not cited <= {card.citation_number for card in cards}:
         return False
@@ -187,6 +224,7 @@ class RagflowProvider:
     def __init__(self, corpus: Corpus, settings: Settings):
         self.corpus = corpus
         self.settings = settings
+        self.remote = RemoteCalls(settings)
 
     @property
     def available(self):
@@ -201,7 +239,7 @@ class RagflowProvider:
         if outside_scope(question):
             return scope_result()
         try:
-            response = httpx.post(
+            response = self.remote.post(
                 f"{self.settings.ragflow_url}/api/v1/chat/completions",
                 headers={"Authorization": f"Bearer {self.settings.ragflow_key}"},
                 timeout=self.settings.timeout,
@@ -238,7 +276,7 @@ class RagflowProvider:
         if not parts:
             return no_result("insufficient", NO_MATCH)
         answer = AnswerText(conclusion=parts[0], explanation=parts[1:])
-        if not attach_citations(answer, cards):
+        if not grounded(answer, cards):
             return no_result("insufficient", "远程结果缺少可核对的证据引用。")
         return ProviderResult(
             disposition="generated_ragflow", message="由远程 RAGFlow 返回", answer=answer, evidence=cards,

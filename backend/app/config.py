@@ -21,6 +21,10 @@ class Settings:
     ragflow_key: str = ""
     ragflow_chat_id: str = ""
     timeout: float = 60
+    production: bool = False
+    origin: str = ""
+    max_tokens: int = 800
+    calls_per_minute: int = 6
 
     @classmethod
     def from_env(cls):
@@ -32,7 +36,18 @@ class Settings:
         mode = get("APP_MODE", "offline")
         if mode not in {"offline", "local_rag", "ragflow"}:
             raise ValueError("APP_MODE must be offline, local_rag or ragflow")
+        production = get("PRODUCTION") == "1"
+        origin = get("PUBLIC_ORIGIN", "").rstrip("/")
+        if production:
+            passwords = [get("DEMO_PATIENT_PASSWORD", ""), get("DEMO_NURSE_PASSWORD", "")]
+            if min(map(len, passwords)) < 12 or passwords[0] == passwords[1]:
+                raise ValueError("Set distinct demo passwords of at least 12 characters")
+            if origin and not origin.startswith("https://"):
+                raise ValueError("PUBLIC_ORIGIN requires HTTPS")
         return cls(
+            production=production, origin=origin,
+            max_tokens=max(64, min(1500, int(get("MODEL_MAX_TOKENS", "800")))),
+            calls_per_minute=max(1, min(30, int(get("REMOTE_CALLS_PER_MINUTE", "6")))),
             mode=mode,
             data_dir=ROOT / get("DATA_DIR", "private_data/pilot/normalized"),
             db_path=ROOT / database.removeprefix("sqlite:///"),
@@ -44,5 +59,5 @@ class Settings:
             ragflow_url=get("RAGFLOW_BASE_URL", "").rstrip("/"),
             ragflow_key=get("RAGFLOW_API_KEY", ""),
             ragflow_chat_id=get("RAGFLOW_CHAT_ID", ""),
-            timeout=float(get("REQUEST_TIMEOUT_SECONDS", "60")),
+            timeout=min(60, max(1, float(get("REQUEST_TIMEOUT_SECONDS", "40")))),
         )

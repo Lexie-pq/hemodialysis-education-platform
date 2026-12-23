@@ -3,7 +3,7 @@ import json
 import secrets
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Annotated, Literal
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
@@ -88,8 +88,10 @@ def create_app(settings: Settings | None = None):
         )
         yield
 
-    app = FastAPI(title="Hemodialysis Dietary Education Platform", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    app = FastAPI(title="Hemodialysis Dietary Education Platform", lifespan=lifespan,
+                  openapi_url=None if settings.production else "/openapi.json")
+    hosts = ["localhost", "127.0.0.1", urlsplit(settings.origin).hostname or "localhost"]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     def identify(token: Annotated[str | None, Cookie(alias=COOKIE)] = None):
         if token:
@@ -112,7 +114,8 @@ def create_app(settings: Settings | None = None):
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             # Vite's proxy preserves the browser Host. The backend is loopback-only.
             origin = request.headers.get("origin")
-            if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+            expected = settings.origin or f"{request.url.scheme}://{request.headers.get('host')}"
+            if origin and origin != expected:
                 return Response(status_code=403)
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
@@ -138,7 +141,9 @@ def create_app(settings: Settings | None = None):
         }
 
     @app.get("/api/questions")
-    def questions():
+    def questions(request: Request):
+        if settings.production:
+            identify(request.cookies.get(COOKIE))
         return [
             {"id": item.question_id, "category": item.category, "question": item.question}
             for item in app.state.provider.questions()
@@ -157,7 +162,7 @@ def create_app(settings: Settings | None = None):
             now = int(time.time())
             db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token_hash(token), payload.username, now + SESSION_SECONDS))
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
+        response.set_cookie(COOKIE, token, secure=bool(settings.origin), httponly=True, samesite="strict", max_age=SESSION_SECONDS)
         return {"username": row["username"], "role": row["role"]}
 
     @app.get("/api/auth/me")

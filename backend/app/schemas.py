@@ -81,7 +81,7 @@ class Ask(BaseModel):
 
 
 class Feedback(BaseModel):
-    rating: Literal["helpful", "unclear"]
+    rating: Literal["helpful", "unclear", "explain", "other"]
     comment: str = Field(default="", max_length=1000)
 
 
