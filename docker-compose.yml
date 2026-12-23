@@ -14,6 +14,7 @@ services:
       context: .
       target: api
     env_file: .env
+    group_add: ["${CORPUS_GID:?Set CORPUS_GID in .env}"]
     environment:
       DATABASE_URL: sqlite:////state/app.db
       DATA_DIR: /corpus

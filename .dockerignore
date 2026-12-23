@@ -1,13 +1,17 @@
 **
 !backend/
+backend/**
 !backend/app/
+backend/app/**
 !backend/app/*.py
 !backend/requirements.txt
 !frontend/
+frontend/**
 !frontend/package*.json
 !frontend/index.html
 !frontend/vite.config.js
 !frontend/src/
+frontend/src/**
 !frontend/src/*.jsx
 !frontend/src/*.js
 !frontend/src/*.css

@@ -6,6 +6,10 @@ if [ ! -f .env ]; then
   python3 -m backend.setup_demo --mode local_rag
 fi
 mkdir -p private_data/server-corpus
+chmod 750 private_data/server-corpus
+if ! grep -q "^CORPUS_GID=" .env; then
+  printf "\nCORPUS_GID=%s\n" "$(stat -c %g private_data/server-corpus)" >> .env
+fi
 docker compose config --quiet
 docker compose build api
 docker compose build web
