@@ -8,3 +8,9 @@
 - 后端测试发现单个常用词可触发候选展示，增加 n-gram 最低覆盖率后复测通过。Chrome 首次登录因 Vite 代理改写 Host 被拒绝。修复代理后完成登录、原文展开、反馈、护士复核和患者状态刷新，另核对手机排版和护士端编号在窄列中的可读性。
 - `npm.cmd ci`、`npm.cmd run build` 和 `python -X utf8 -m pytest -q backend/tests` 实际运行成功。后端 10 项测试通过，含一条 Starlette 测试客户端依赖弃用提示。浏览器实际记录保存在本地 SQLite，复核意见注明为软件演示。
 - 后续需要原始 pilot 导出及获准使用的模型或 RAGFlow 实例。医学内容和通俗表达有待专业评估。
+
+## 2026-12-23 · V1.0
+
+- 在 feature/server-deployment-ui-v1 分阶段完成部署文件、模型请求限制、界面重构、证据交互和审阅标签。具体提交见 [PROJECT_LOG](PROJECT_LOG.md)。
+- 旧界面留存五张图，调整新版工作台留白、手机阅读顺序和首屏提问后重新截图。浏览器分类断言最初匹配到折叠表单，改为定位已展开的历史记录后复测通过。
+- 独立 SQLite 测试库由新进程重启验证。12 项后端测试、生产构建和 Chrome 工作流通过。详情见 [验收记录](ACCEPTANCE_TESTS.md)。Docker 与 ECS 运行、模型真实调用仍待验证。

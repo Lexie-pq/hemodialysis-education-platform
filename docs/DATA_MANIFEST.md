@@ -35,3 +35,7 @@ Proposal 附录 D（文档 pp. 38–41，PDF pp. 41–44）记录了 `pilot-v0.2
 | `source_map.json` | 以 `document_id` 为键，记录源文件名、标题、DOI 和页码规则 |
 
 原始 pilot 数据格式要在交接后确认，随后核对字段映射、完整性及真实 PDF 页码。
+
+## 2026-12-23 · V1.0 数据核查
+
+本机实际使用 private_data/pilot/normalized。3 个 document_id、9 条证据、9 道开发题、0 条历史回答、0 条本轮真实模型回答。25 份归档 PDF 未全部建索引。未找到 pilot-v0.2 对应导出。QA 的模拟响应和审阅不计入研究样本。授权范围确认前不上传本机片段、原文、路径映射或研究文件。

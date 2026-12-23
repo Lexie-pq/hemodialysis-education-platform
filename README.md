@@ -1,6 +1,10 @@
 # 血液透析饮食健康智能宣教平台
 
-Hemodialysis Dietary Education Platform · FYP V0.1 本地研究演示
+Hemodialysis Dietary Education Platform · FYP V1.0 本地研究演示
+
+**2026-12-23** 本机已验证单轮检索、证据查看、反馈和护士审阅。当前无真实大模型、Embedding 或 RAGFlow 服务。ECS 尚未登录或部署。公开仓库不含真实语料。
+
+[部署与恢复](docs/DEPLOYMENT.md) · [项目决策](docs/PROJECT_LOG.md) · [研究路线](docs/ROADMAP.md) · [变更](CHANGELOG.md)
 
 ## 本地启动
 
@@ -17,13 +21,13 @@ npm.cmd --prefix frontend run build
 
 打开 <http://127.0.0.1:8000/> 查看构建后的网页。在另一个终端执行 `npm.cmd --prefix frontend run dev` 可用 <http://127.0.0.1:5173/> 开发。SQLite 首次启动时自动初始化。API 状态与文档分别位于 `/api/health` 和 `/docs`。
 
-初始化程序生成随机密码并保留已有的 `.env`。点击「患者登录」使用 `patient` 和本机 `DEMO_PATIENT_PASSWORD`。点击「护士工作台」使用 `nurse` 和本机 `DEMO_NURSE_PASSWORD`。
+初始化程序生成随机密码并保留已有的 `.env`。选择「患者」使用 `patient` 和本机 `DEMO_PATIENT_PASSWORD`。选择「护士」使用 `nurse` 和本机 `DEMO_NURSE_PASSWORD`。
 
 ## 演示流程
 
 1. 在患者端选择血钾、血磷或营养主题，选择常见问题或输入一个问题。
 2. 展开证据卡核对原文、出处、PDF 页码、适用人群与条件。回答编号链接到对应证据卡。
-3. 提交反馈。切换到护士账号查看原始记录、证据与反馈，填写准确性、证据支持性、适用性和可读性四项审阅。
+3. 提交反馈。切换到护士账号查看原始记录、证据与反馈，填写准确性、证据支持性、适用性和可读性四项审阅。复核与修订可选填七类错误，护士可按问题和状态筛选。
 4. 带合法引用的修订保留原始记录，修订后可另行通过审核或标记复核。患者可从「最近查询」打开记录查看结果。
 
 ## 模式和配置

@@ -1,5 +1,7 @@
 # Local-first architecture
 
+V1.0 deployment path (pending runtime verification): SSH forwarding → loopback Nginx → private FastAPI worker → read-only corpus and SQLite volume. See [deployment](DEPLOYMENT.md). Optional model calls use a rolling per-process limit. Review assessments store optional error types in JSON alongside four ratings. Older records decode with an empty error list.
+
 Browser React/Vite (plain CSS) -> FastAPI -> provider interface -> local TF-IDF / optional remote model or RAGFlow. SQLite stores accounts, answers, feedback and append-only nurse reviews. All run on personal PC except optional model or RAGFlow services. No Docker or new cloud subscription required for the initial shell.
 
 Modes:

@@ -1,6 +1,8 @@
 # Project instructions for coding agents
 
-Read docs/REQUIREMENTS.md, docs/IMPLEMENTATION_PLAN.md, docs/DATA_MANIFEST.md, docs/ARCHITECTURE.md and docs/ACCEPTANCE_TESTS.md before modifying code. Meeting requirements take precedence over the long-term project scope and student proposal. Keep DEVELOPMENT_LOG.md current.
+Read docs/REQUIREMENTS.md, docs/IMPLEMENTATION_PLAN.md, docs/DATA_MANIFEST.md, docs/ARCHITECTURE.md and docs/ACCEPTANCE_TESTS.md before modifying code. Meeting requirements take precedence over the long-term project scope and student proposal. Current explicit user instructions take priority. For every functional change, update README.md, docs/DEVELOPMENT_LOG.md, docs/PROJECT_LOG.md and docs/ACCEPTANCE_TESTS.md together. Record requirement, decision, commit, test scope, actual results and outstanding work. Keep cloud identifiers, credentials and raw notes private. Track deferred research in docs/ROADMAP.md.
+
+V1.0 adds controlled Compose deployment assets. Verify access, resources and authorization before remote changes. Never report an adapter, mock, config or health response as live inference or a verified deployment.
 
 - V0.1 is a local Chinese-language hemodialysis dietary education research demo. Budget: 60–120 minutes of implementation effort, zero new paid services unless explicitly authorized.
 - Inspect repository, user-designated local data directories and existing environment first. Do not assume the ChatGPT uploads or HPC files are present on this computer. Do not search unrelated private directories or copy credentials.
