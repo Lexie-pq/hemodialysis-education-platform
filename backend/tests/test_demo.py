@@ -127,7 +127,8 @@ def test_workflow_persists_and_preserves_original(settings):
         assert nurse.post(path + "/feedback", json={"rating": "unclear"}).status_code == 403
         assert nurse.get("/api/nurse/reviews?status=pending").json()[0]["has_feedback"] == 1
         assert nurse.get(path).json()["feedback"][0]["comment"] == "非医学测试反馈"
-        flagged = nurse.post(review_path + "?version=0", json=payload).json()
+        tagged = {**payload, "error_types": ["citation", "conditions"]}
+        flagged = nurse.post(review_path + "?version=0", json=tagged).json()
         assert flagged["review_status"] == "needs_review"
         assert nurse.post(review_path + "?version=0", json=payload).status_code == 409
         revision = {"conclusion": "修订软件示例 [99]。"}
@@ -155,6 +156,7 @@ def test_workflow_persists_and_preserves_original(settings):
         stored = restarted.get(path).json()
         assert stored["original"]["answer"] == result["answer"]
         assert [item["decision"] for item in stored["reviews"]] == ["needs_review", "corrected", "approved"]
+        assert stored["reviews"][0]["error_types"] == ["citation", "conditions"]
         assert stored["feedback"][0]["rating"] == "unclear"
 
 

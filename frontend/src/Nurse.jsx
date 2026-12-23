@@ -2,6 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { api, modes, reviewStatuses, feedbackLabels } from './api';
 import { AnswerDetails, EvidenceList, ReviewBadge } from './Evidence';
 
+const errorTypes = {
+  fact: '医学事实错误',
+  citation: '引用错误',
+  retrieval: '检索不相关',
+  insufficient: '证据不足',
+  conditions: '遗漏适用条件',
+  readability: '表达不易理解',
+  other: '其他',
+};
 const criteria = {
   accuracy: '准确性',
   evidence: '证据支持性',
@@ -25,6 +34,7 @@ function ReviewForm({ record, onSaved }) {
     const payload = {
       decision,
       reason: form.get('reason'),
+      error_types: form.getAll('error_type'),
       assessments: Object.fromEntries(
         Object.keys(criteria).map((item) => [item, form.get(item)]),
       ),
@@ -124,6 +134,17 @@ function ReviewForm({ record, onSaved }) {
             <input name="conditions" defaultValue={record.answer?.conditions} />
           </label>
         </fieldset>
+      )}
+      {decision !== 'approved' && (
+        <details className="audit">
+          <summary>错误类型（选填，可多选）</summary>
+          {Object.entries(errorTypes).map(([key, title]) => (
+            <label className="issue" key={key}>
+              <input type="checkbox" name="error_type" value={key} />
+              {title}
+            </label>
+          ))}
+        </details>
       )}
       <label>
         审阅或修改理由
@@ -383,6 +404,13 @@ export default function Nurse() {
                         {new Date(item.created_at).toLocaleString('zh-CN')}
                       </summary>
                       <p>{item.reason}</p>
+                      {!!item.error_types?.length && (
+                        <p>
+                          {item.error_types
+                            .map((key) => errorTypes[key])
+                            .join('、')}
+                        </p>
+                      )}
                       <ul>
                         {Object.entries(item.assessments).map(
                           ([key, value]) => (

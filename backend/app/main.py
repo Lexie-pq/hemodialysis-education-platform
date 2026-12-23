@@ -26,6 +26,7 @@ REVIEWABLE = {"offline_replay", "generated_local", "generated_ragflow", "evidenc
 def decode_review(row):
     item = dict(row)
     item["assessments"] = json.loads(item["assessments"])
+    item["error_types"] = item["assessments"].pop("error_types", [])
     item["revision"] = json.loads(item["revision"]) if item["revision"] else None
     return item
 
@@ -261,7 +262,8 @@ def create_app(settings: Settings | None = None):
             db.execute(
                 "INSERT INTO reviews(answer_id, reviewer, decision, assessments, reason, revision, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (answer_id, user["username"], payload.decision, payload.assessments.model_dump_json(),
+                (answer_id, user["username"], payload.decision,
+                 json.dumps({**payload.assessments.model_dump(), "error_types": payload.error_types}),
                  payload.reason, payload.revision.model_dump_json() if payload.revision else None, timestamp()),
             )
             return record(db, row, include_audit=True)

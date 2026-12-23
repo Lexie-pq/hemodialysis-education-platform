@@ -95,11 +95,16 @@ class Assessments(BaseModel):
 class Review(BaseModel):
     decision: Decision
     assessments: Assessments
+    error_types: list[Literal[
+        "fact", "citation", "retrieval", "insufficient", "conditions", "readability", "other",
+    ]] = Field(default_factory=list, max_length=7)
     reason: Text = Field(max_length=1500)
     revision: AnswerText | None = None
 
     @model_validator(mode="after")
     def check_revision(self):
+        if self.error_types and (self.decision == "approved" or len(set(self.error_types)) != len(self.error_types)):
+            raise ValueError("Error categories must be unique and require revision or further review")
         if (self.decision == "corrected") != (self.revision is not None):
             raise ValueError("A correction requires a revised answer")
         if self.decision == "approved" and "needs_work" in self.assessments.model_dump().values():
