@@ -1,5 +1,9 @@
 # 开发日志
 
+## 2026-12-24 · ECS 实测更新
+
+完成 ECS 受限 SFTP 导入与受控访问，记录详见 PROJECT_LOG、DEPLOYMENT 和 ACCEPTANCE_TESTS。
+
 ## 2026-12-10 · V0.1 本地演示
 
 - 克隆现有 `main` 并读完开发文档。Windows 有 Git 2.48.1 和 Python 3.12.6。系统 Node 13 无法运行 Vite，使用校验 SHA-256 后解压到 Git 忽略目录的 Node 24.24.0 和 npm 11.21.3。
