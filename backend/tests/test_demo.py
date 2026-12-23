@@ -237,3 +237,44 @@ def test_ragflow_adapter_keeps_sparse_reference_number(settings, monkeypatch):
         assert "[3]" in result["answer"]["conclusion"]
         assert result["evidence"][0]["citation_number"] == 3
         assert result["evidence"][0]["page"] is None
+
+
+def test_production_host_session_and_questions(settings):
+    origin = "https://demo.example.org"
+    settings = replace(settings, production=True, origin=origin)
+    with TestClient(create_app(settings), base_url=origin) as browser:
+        assert browser.get("/api/questions").status_code == 401
+        assert browser.get("/openapi.json").status_code == 404
+        assert browser.get("/api/health", headers={"host": "other.invalid"}).status_code == 400
+        browser.headers["Origin"] = origin
+        sign_in(browser, settings)
+        assert all(cookie.secure for cookie in browser.cookies.jar)
+        assert browser.get("/api/questions").status_code == 200
+        record = ask(browser)
+        path = f"/api/answers/{record['id']}/feedback"
+        for rating in ("unclear", "explain", "other"):
+            assert browser.post(path, json={"rating": rating, "comment": "test"}).status_code == 204
+        assert browser.get("/api/nurse/reviews").status_code == 403
+
+
+def test_qwen_timeout_and_rate_budget(settings, monkeypatch):
+    calls = []
+
+    def timeout(url, **kwargs):
+        calls.append(kwargs)
+        raise httpx.ReadTimeout("simulated")
+
+    monkeypatch.setattr(httpx, "post", timeout)
+    settings = replace(settings, model_url="https://model.invalid/v1", model_name="qwen-plus",
+                       max_tokens=257, timeout=3, calls_per_minute=1)
+    with client(settings) as browser:
+        sign_in(browser, settings)
+        for _ in range(2):
+            result = ask(browser)
+            assert result["disposition"] == "service_error"
+            assert result["answer"] is None
+            assert result["evidence"][0]["evidence_id"] == "test-chunk"
+    assert len(calls) == 1
+    assert calls[0]["timeout"] == 3
+    assert calls[0]["json"]["max_tokens"] == 257
+    assert calls[0]["json"]["enable_thinking"] is False
