@@ -1,14 +1,17 @@
 {
   "name": "hemodialysis-education-demo",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "vite build"
   },
-  "engines": { "node": "^20.19.0 || >=22.12.0" },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "dependencies": {
+    "lucide-react": "^1.95.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

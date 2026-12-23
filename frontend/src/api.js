@@ -6,14 +6,27 @@ export async function api(path, method = 'GET', payload) {
   });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
+  if (response.status === 401 && path !== '/auth/login')
+    window.dispatchEvent(new Event('expired'));
+  if (response.status === 429) throw new Error('操作过于频繁，请稍后再试。');
   if (!response.ok) {
-    const message = typeof data?.detail === 'string' ? data.detail : '操作未完成，请检查输入后重试。';
+    const message =
+      typeof data?.detail === 'string'
+        ? data.detail
+        : '操作未完成，请检查输入后重试。';
     const error = new Error(message);
     error.status = response.status;
     throw error;
   }
   return data;
 }
+
+export const feedbackLabels = {
+  helpful: '有帮助',
+  unclear: '没看懂',
+  explain: '希望护士解释',
+  other: '其他意见',
+};
 
 export const modes = {
   offline: '历史结果回放',
@@ -29,7 +42,22 @@ export const reviewStatuses = {
 };
 
 export const categories = [
-  { id: 'potassium', short: '钾', title: '血钾管理', description: '高钾相关的饮食问题' },
-  { id: 'phosphorus', short: '磷', title: '血磷管理', description: '控磷相关的饮食问题' },
-  { id: 'nutrition', short: '营', title: '营养与饮食管理', description: '透析饮食与营养评估' },
+  {
+    id: 'potassium',
+    short: '钾',
+    title: '血钾管理',
+    description: '高钾相关的饮食问题',
+  },
+  {
+    id: 'phosphorus',
+    short: '磷',
+    title: '血磷管理',
+    description: '控磷相关的饮食问题',
+  },
+  {
+    id: 'nutrition',
+    short: '营',
+    title: '营养与饮食管理',
+    description: '透析饮食与营养评估',
+  },
 ];
