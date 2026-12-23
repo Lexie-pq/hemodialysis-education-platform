@@ -1,0 +1,45 @@
+name: fyp-education
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+  security_opt: ["no-new-privileges:true"]
+services:
+  api:
+    <<: *runtime
+    build:
+      context: .
+      target: api
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////state/app.db
+      DATA_DIR: /corpus
+      PRODUCTION: "1"
+    volumes:
+      - state:/state
+      - ./private_data/server-corpus:/corpus:ro
+    mem_limit: 1200m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+  web:
+    <<: *runtime
+    build:
+      context: .
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["127.0.0.1:8080:80"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/health"]
+      interval: 30s
+      timeout: 6s
+volumes:
+  state:
