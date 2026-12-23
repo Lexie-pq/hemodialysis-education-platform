@@ -1,12 +1,12 @@
 # 血液透析饮食健康智能宣教平台
 
-## 2026-12-24 · ECS 实测更新
+## 2026-12-24 · ECS 原文选取模式
 
-ECS 已通过受限 SSH 隧道完成双角色验收。现有三篇文献的 9 条证据与 9 道问题已导入。运行模式为本地字符检索。模型下载进度由管理员报告，真实推理与 RAGFlow 联调仍待验证。
+网页后端使用 RAGFlow 检索、Qwen3-Embedding-0.6B 向量模型及本机 Qwen3-0.6B。TF-IDF 提供最多三条本地候选，与 RAGFlow 返回的前九条按证据 ID 和原文严格匹配。模型只输出候选编号，程序展示对应原文、页码和引用。单一候选时编号已由约束确定。没有自由生成、临床验证或自动学习护士反馈。
 
-Hemodialysis Dietary Education Platform · FYP V1.0 本地研究演示
+设置 `APP_MODE=ragflow`、`RAGFLOW_CHAT_ID=dataset:<知识库ID>`、`RAGFLOW_BASE_URL`、`RAGFLOW_API_KEY`、`MODEL_BASE_URL`（含 /v1）和 `MODEL_NAME`。知识库每块格式为证据 ID、一个空格和原文。模型端须支持 llama.cpp grammar。每题最多两次远程请求，共用限额。服务异常时回退到本地原文，证据不足时不输出答案。保留原生聊天 ID 路径。切回 `local_rag` 并清空模型参数可恢复仅检索模式。
 
-**2026-12-23** 本机已验证单轮检索、证据查看、反馈和护士审阅。当前无真实大模型、Embedding 或 RAGFlow 服务。ECS 尚未登录或部署。公开仓库不含真实语料。
+通过 Nginx 登录患者演示账号返回 200。demo-2 提问返回 201，耗时约 7.3 秒，generated_ragflow，唯一候选 demo-D11-2 关联第 4 页且 cited=true。健康接口仍以 configured_unverified 表示配置存在。仅验证单题调用链，未验证多候选效果、重启恢复或切换后的护士流程。
 
 [部署与恢复](docs/DEPLOYMENT.md) · [项目决策](docs/PROJECT_LOG.md) · [研究路线](docs/ROADMAP.md) · [变更](CHANGELOG.md)
 

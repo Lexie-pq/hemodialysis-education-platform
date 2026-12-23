@@ -1,5 +1,9 @@
 # 开发日志
 
+## 2026-12-24 · ECS 原文选取模式
+
+设置 `APP_MODE=ragflow`、`RAGFLOW_CHAT_ID=dataset:<知识库ID>`、`RAGFLOW_BASE_URL`、`RAGFLOW_API_KEY`、`MODEL_BASE_URL`（含 /v1）和 `MODEL_NAME`。知识库每块格式为证据 ID、一个空格和原文。模型端须支持 llama.cpp grammar。每题最多两次远程请求，共用限额。服务异常时回退到本地原文，证据不足时不输出答案。保留原生聊天 ID 路径。切回 `local_rag` 并清空模型参数可恢复仅检索模式。
+
 ## 2026-12-24 · ECS 实测更新
 
 完成 ECS 受限 SFTP 导入与受控访问，记录详见 PROJECT_LOG、DEPLOYMENT 和 ACCEPTANCE_TESTS。

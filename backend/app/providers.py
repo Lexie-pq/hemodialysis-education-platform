@@ -238,6 +238,9 @@ class RagflowProvider:
             return no_result("unconfigured", "RAGFlow 未连接。")
         if outside_scope(question):
             return scope_result()
+        if self.settings.ragflow_chat_id.startswith("dataset:"):
+            from .extract import extract
+            return extract(self, question)
         try:
             response = self.remote.post(
                 f"{self.settings.ragflow_url}/api/v1/chat/completions",
