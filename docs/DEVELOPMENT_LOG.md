@@ -1,5 +1,9 @@
 # 开发日志
 
+## 2026-12-24 · 公网 HTTPS 入口
+
+外部 Chrome 可读取登录页和健康接口（ragflow，9 条证据、9 道题）。在服务器经本机 TLS 入口使用原有两个账号验证登录、Secure Cookie、角色和退出。未再次运行模型推理，未重启主机或强制换证。
+
 ## 2026-12-24 · ECS 原文选取模式
 
 设置 `APP_MODE=ragflow`、`RAGFLOW_CHAT_ID=dataset:<知识库ID>`、`RAGFLOW_BASE_URL`、`RAGFLOW_API_KEY`、`MODEL_BASE_URL`（含 /v1）和 `MODEL_NAME`。知识库每块格式为证据 ID、一个空格和原文。模型端须支持 llama.cpp grammar。每题最多两次远程请求，共用限额。服务异常时回退到本地原文，证据不足时不输出答案。保留原生聊天 ID 路径。切回 `local_rag` 并清空模型参数可恢复仅检索模式。
