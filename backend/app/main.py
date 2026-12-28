@@ -1,4 +1,6 @@
 import hmac
+from contextvars import ContextVar
+from dataclasses import replace
 import os
 import sqlite3
 from collections import deque
@@ -95,9 +97,16 @@ def owned_answer(db, answer_id, user):
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
 
+    shared = os.getenv("FYP_SANDBOX_PASSWORD", "")
+    sandbox = replace(settings, db_path=settings.db_path.with_name(settings.db_path.name + ".sandbox"),
+                      patient_password=shared, nurse_password=shared)
+    current_db = ContextVar("current_db", default=settings.db_path)
+
     @asynccontextmanager
     async def lifespan(app):
         initialize(settings)
+        if shared:
+            initialize(sandbox)
         try:
             corpus = Corpus.load(settings.data_dir)
             app.state.data_error = False
@@ -118,7 +127,7 @@ def create_app(settings: Settings | None = None):
 
     def identify(token: Annotated[str | None, Cookie(alias=COOKIE)] = None):
         if token:
-            with connection(settings.db_path) as db:
+            with connection(current_db.get()) as db:
                 user = db.execute(
                     "SELECT a.username, a.role FROM sessions s JOIN accounts a USING(username) "
                     "WHERE s.token_hash = ? AND s.expires_at > ?", (token_hash(token), int(time.time())),
@@ -151,7 +160,12 @@ def create_app(settings: Settings | None = None):
             if len(attempts) >= 30:
                 return Response(status_code=429)
             attempts.append(now)
-        response = await call_next(request)
+        use_sandbox = shared and request.cookies.get(COOKIE, "").startswith("demo.")
+        scope = current_db.set(sandbox.db_path if use_sandbox else settings.db_path)
+        try:
+            response = await call_next(request)
+        finally:
+            current_db.reset(scope)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -186,11 +200,12 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/auth/register", status_code=201)
     def register(payload: Registration):
+        current_db.set(settings.db_path)
         if payload.password != payload.confirm or payload.username in {"patient", "nurse", "admin"}:
             raise HTTPException(422, "请核对用户名及两次密码。")
         salt = secrets.token_hex(16)
         try:
-            with connection(settings.db_path) as db:
+            with connection(current_db.get()) as db:
                 db.execute("INSERT INTO accounts VALUES (?, 'patient', ?, ?)",
                            (payload.username, salt, password_hash(payload.password, salt)))
         except sqlite3.IntegrityError:
@@ -203,14 +218,17 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/auth/login")
     def login(payload: Login, response: Response):
-        with connection(settings.db_path) as db:
+        isolated = shared and payload.username in {"patient", "nurse"} and hmac.compare_digest(
+            payload.password.encode(), shared.encode())
+        current_db.set(sandbox.db_path if isolated else settings.db_path)
+        with connection(current_db.get()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM accounts WHERE username = ?", (payload.username,)).fetchone()
             if not row or not row["password_hash"]:
                 raise HTTPException(401, "账号未配置或密码不正确。")
             if not hmac.compare_digest(row["password_hash"], password_hash(payload.password, row["salt"])):
                 raise HTTPException(401, "账号未配置或密码不正确。")
-            token = secrets.token_urlsafe(32)
+            token = ("demo." if isolated else "") + secrets.token_urlsafe(32)
             now = int(time.time())
             db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
             db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token_hash(token), payload.username, now + SESSION_SECONDS))
@@ -224,7 +242,7 @@ def create_app(settings: Settings | None = None):
     @app.post("/api/auth/logout", status_code=204)
     def logout(response: Response, token: Annotated[str | None, Cookie(alias=COOKIE)] = None):
         if token:
-            with connection(settings.db_path) as db:
+            with connection(current_db.get()) as db:
                 db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(token),))
         response.delete_cookie(COOKIE, httponly=True, samesite="strict")
 
@@ -232,14 +250,14 @@ def create_app(settings: Settings | None = None):
     def ask(payload: Ask, user: Annotated[dict, Depends(identify)]):
         if user["role"] != "patient":
             raise HTTPException(403, "请使用患者演示账号提交问题。")
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             result = reuse(db, payload.question, app.state.corpus)
         if not result and settings.mode == "ragflow" and not outside_scope(payload.question):
             from .faq import lookup
             result = lookup(app.state.corpus, settings.data_dir, payload.question)
         if not result:
             result = scope_result() if outside_scope(payload.question) and settings.mode != "offline" else app.state.provider.ask(payload.question)
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             draft = None
             if (os.getenv("FYP_LLAMA_GRAMMAR") == "1" and result.answer
                     and result.disposition in {"generated_local", "generated_ragflow"}):
@@ -248,6 +266,10 @@ def create_app(settings: Settings | None = None):
                     message="AI 草稿待核对，请确认原文的条件、数值和禁忌后再修订。"))
                 for card in result.evidence:
                     card.cited = False
+            pending = draft or (not result.answer and result.disposition != "evidence_only")
+            if settings.mode == "ragflow" and not result.answer:
+                from .preview import preview
+                result = preview(app.state.corpus, settings.data_dir, payload.question, result, app.state.provider)
             answer_id = db.execute(
                 "INSERT INTO answers(owner, question, mode, original, created_at) VALUES (?, ?, ?, ?, ?)",
                 (user["username"], payload.question, settings.mode, result.model_dump_json(), timestamp()),
@@ -255,20 +277,20 @@ def create_app(settings: Settings | None = None):
             if draft:
                 db.execute("INSERT INTO drafts(answer_id,base_version,author,instruction,body,created) VALUES(?,?,?,?,?,?)",
                            (answer_id,0,"model","待核对的 AI 草稿",draft,timestamp()))
-            if draft or (not result.answer and result.disposition != "evidence_only"):
+            if pending:
                 escalate(db, answer_id)
             return record(db, owned_answer(db, answer_id, user))
 
     @app.get("/api/answers/{answer_id}")
     def answer(answer_id: int, user: Annotated[dict, Depends(identify)]):
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             return record(db, owned_answer(db, answer_id, user), user["role"] == "nurse")
 
     @app.get("/api/answers")
     def recent_answers(user: Annotated[dict, Depends(identify)]):
         if user["role"] != "patient":
             raise HTTPException(403, "此操作需要患者权限。")
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             return [
                 dict(row) for row in db.execute(
                     "SELECT id, question, created_at, (SELECT substr(message,1,24) FROM notifications n "
@@ -282,7 +304,7 @@ def create_app(settings: Settings | None = None):
     def feedback(answer_id: int, payload: Feedback, user: Annotated[dict, Depends(identify)]):
         if user["role"] != "patient":
             raise HTTPException(403, "此操作需要患者权限。")
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             db.execute("BEGIN IMMEDIATE")
             owned_answer(db, answer_id, user)
             if payload.rating == "explain":
@@ -298,7 +320,7 @@ def create_app(settings: Settings | None = None):
 
     @app.get("/api/nurse/reviews")
     def queue(user: Annotated[dict, Depends(nurse)], status: Literal["all", "pending", "approved", "needs_review"] = "all"):
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             rows = db.execute("""
                 WITH summaries AS (
                     SELECT a.id, a.question, a.mode, a.created_at,
@@ -326,7 +348,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/nurse/reviews/{answer_id}", status_code=201)
     def review(answer_id: int, payload: Review, user: Annotated[dict, Depends(nurse)], version: int):
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = owned_answer(db, answer_id, user)
             current = record(db, row, True)
@@ -366,7 +388,7 @@ def create_app(settings: Settings | None = None):
             return item
 
         if action == "assist":
-            with connection(settings.db_path) as db:
+            with connection(current_db.get()) as db:
                 item = load(db)
             previous = item["answer"]
             if payload.draft_id is not None:
@@ -385,7 +407,7 @@ def create_app(settings: Settings | None = None):
             if not draft:
                 raise HTTPException(503, "模型繁忙、不可用或草稿未通过校验，请手动编辑。")
             body = draft.model_dump_json()
-        with connection(settings.db_path) as db:
+        with connection(current_db.get()) as db:
             db.execute("BEGIN IMMEDIATE")
             item = load(db)
             if action == "publish":

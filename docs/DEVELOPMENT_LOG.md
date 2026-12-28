@@ -1,5 +1,10 @@
 # 开发日志
 
+## 2026-12-28 · 患者初步回复与独立演示库
+
+API 镜像 fyp-api:preview1。临时库与原库通过带前缀的随机会话和分库查验隔离。演示数据库持久化在原库路径追加 .sandbox 的文件中。回退可恢复 beforePreview 中的 Compose 覆盖配置，重新创建 API 容器。不要将私有配置和数据库提交到 GitHub。
+
+
 ## 2026-12-28 · Qwen3-1.7B 与常见题解读
 
 原容器停机保留，沿用内网与 llama.cpp，单并发，2048 上下文，1800 MiB 上限，CPU 配额 1.3。模型 ggml-org/Qwen3-1.7B-GGUF Q4_K_M，SHA-256 d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5。新 API 镜像 fyp-api:faq17。回退时恢复 before17.yml 为原 Compose 覆盖配置并重建 API，停用并改名当前模型容器，再将 fyp-qwen-06-rollback 改回 fyp-qwen 并启动。无需修改数据库。
