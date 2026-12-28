@@ -9,7 +9,7 @@ from .providers import outside_scope
 from .schemas import AnswerText
 
 TOPICS = (
-    (9, "营养补充|营养剂|营养粉|营养液|吃不下|胃口不好|吃不够"),
+    (9, "营养补充|补充营养|蛋白粉|没胃口|没什么胃口|营养剂|营养粉|营养液|吃不下|胃口不好|吃不够"),
     (2, "低钠盐|平衡盐"),
     (6, "含磷添加|磷酸盐添加|控磷.*加工"),
     (5, "磷.*吸收|吸收.*磷"),
@@ -51,7 +51,17 @@ def preview(corpus, directory, question, result, provider):
                 if re.search("胸痛|胸闷|昏迷|呼吸困难|抽搐|意识|晕倒|喘不上气|心悸|急救|晕厥", question)
                 else "这里可以解答血透饮食问题。涉及个人检查结果、症状或用药，请直接联系透析团队。可以告诉我您想了解哪种食物或营养成分。")
         return result.model_copy(update=dict(answer=AnswerText(conclusion=note)))
-    for number, pattern in TOPICS:
+    latest = question.rsplit("。本轮追问：", 1)[-1]
+    def priority(pair):
+        number, pattern = pair
+        if number == 5 and "吸收" in latest and "磷" in question:
+            return -2
+        if re.search(pattern, latest):
+            return -1
+        previous = question.split("。本轮追问：")[0].split("；")
+        return next((i for i, part in enumerate(reversed(previous)) if re.search(pattern, part)), len(previous))
+    priorities = sorted(TOPICS, key=priority)
+    for number, pattern in priorities:
         if not re.search(pattern, question):
             continue
         q = corpus.questions.get(f"demo-{number}")
@@ -73,7 +83,11 @@ def preview(corpus, directory, question, result, provider):
                        ["可以先和透析团队聊聊最近的进食情况。", "先请营养师或医生看看您平常能吃多少。"])
             lead, live = opening(provider, question, options, "不建议自行开始喝营养补充剂。")
             info.provenance["opening"] = "constrained_model" if live else "fallback"
-            body = lead + body.replace("应由临床营养师或医师指导。", "")
+            body = lead + body
+            if "蛋白粉" in question:
+                body = "现有资料讲的是一般营养补充，不能据此判断这款蛋白粉是否适合您。" + body
+                if "配料" in question or "成分" in question:
+                    body += "可以把包装上的配料表和营养成分表带给透析团队核对。"
         info.answer.conclusion = body
         info.answer.explanation.append("这是一般饮食信息，个人情况请与透析团队确认。")
         return info.model_copy(update=dict(evidence=cards))

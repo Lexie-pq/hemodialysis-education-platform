@@ -77,6 +77,7 @@ class Login(BaseModel):
 
 
 class Ask(BaseModel):
+    parent_id: int | None = Field(default=None, ge=1, le=9223372036854775807)
     question: Text = Field(max_length=300)
 
 

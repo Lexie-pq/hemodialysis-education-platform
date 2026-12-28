@@ -39,7 +39,30 @@ def decode_review(row):
     return item
 
 
-def record(db, row, include_audit=False):
+def prior_turns(db, owner, parent):
+    turns = []
+    for _ in range(5):
+        if not parent:
+            break
+        row = db.execute("SELECT * FROM answers WHERE id=? AND owner=?", (parent, owner)).fetchone()
+        if not row:
+            raise HTTPException(404, "找不到这轮对话。")
+        item = record(db, row, nested=True)
+        response = item["reply"] or (item["answer"] or {}).get("conclusion", "")
+        turns.append(dict(id=row["id"], question=row["question"], response=response))
+        parent = item.get("parent_id")
+    return turns[::-1]
+
+
+def contextual(question, turns):
+    if not turns:
+        return question
+    # Carry patient statements only. Never use an unreviewed model answer as evidence.
+    previous = "；".join(t["question"] for t in turns)
+    return "前文：" + previous[-300:] + "。本轮追问：" + question
+
+
+def record(db, row, include_audit=False, nested=False):
     original = json.loads(row["original"])
     history = [
         decode_review(item) for item in db.execute(
@@ -71,6 +94,10 @@ def record(db, row, include_audit=False):
     result.update(original_answer=original["answer"], revised=current != original["answer"],
                   awaiting=bool(ticket and not ticket["closed"]), reply=ticket["reply"] if ticket else None,
                   modified=history[-1]["created_at"] if history else None)
+    if not nested and original.get("parent_id"):
+        result["thread"] = prior_turns(db, row["owner"], original["parent_id"])
+        if include_audit:
+            result["question"] = contextual(row["question"], result["thread"])
     if not include_audit:
         result["notifications"] = [dict(n) for n in db.execute(
             "SELECT message, created FROM notifications WHERE answer_id=? ORDER BY id DESC", (row["id"],))]
@@ -251,12 +278,14 @@ def create_app(settings: Settings | None = None):
         if user["role"] != "patient":
             raise HTTPException(403, "请使用患者演示账号提交问题。")
         with connection(current_db.get()) as db:
-            result = reuse(db, payload.question, app.state.corpus)
-        if not result and settings.mode == "ragflow" and not outside_scope(payload.question):
+            turns = prior_turns(db, user["username"], payload.parent_id)
+            query = contextual(payload.question, turns)
+            result = None if turns else reuse(db, payload.question, app.state.corpus)
+        if not turns and not result and settings.mode == "ragflow" and not outside_scope(query):
             from .faq import lookup
             result = lookup(app.state.corpus, settings.data_dir, payload.question)
         if not result:
-            result = scope_result() if outside_scope(payload.question) and settings.mode != "offline" else app.state.provider.ask(payload.question)
+            result = scope_result() if outside_scope(query) and settings.mode != "offline" else app.state.provider.ask(query)
         with connection(current_db.get()) as db:
             draft = None
             if (os.getenv("FYP_LLAMA_GRAMMAR") == "1" and result.answer
@@ -269,10 +298,13 @@ def create_app(settings: Settings | None = None):
             pending = draft or (not result.answer and result.disposition != "evidence_only")
             if settings.mode == "ragflow" and not result.answer:
                 from .preview import preview
-                result = preview(app.state.corpus, settings.data_dir, payload.question, result, app.state.provider)
+                result = preview(app.state.corpus, settings.data_dir, query, result, app.state.provider)
+            stored = result.model_dump(mode="json")
+            if turns:
+                stored["parent_id"] = payload.parent_id
             answer_id = db.execute(
                 "INSERT INTO answers(owner, question, mode, original, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user["username"], payload.question, settings.mode, result.model_dump_json(), timestamp()),
+                (user["username"], payload.question, settings.mode, json.dumps(stored, ensure_ascii=False), timestamp()),
             ).lastrowid
             if draft:
                 db.execute("INSERT INTO drafts(answer_id,base_version,author,instruction,body,created) VALUES(?,?,?,?,?,?)",
@@ -411,6 +443,8 @@ def create_app(settings: Settings | None = None):
             db.execute("BEGIN IMMEDIATE")
             item = load(db)
             if action == "publish":
+                if item.get("parent_id"):
+                    raise HTTPException(422, "含个人上下文的追问不能发布为通用答案。")
                 publish(db,item,app.state.corpus,user,payload.general,payload.equivalents)
             elif action == "withdraw":
                 db.execute("UPDATE approved_answers SET active=0 WHERE answer_id=?", (answer_id,))

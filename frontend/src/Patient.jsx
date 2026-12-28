@@ -99,16 +99,18 @@ export default function Patient() {
       .catch((reason) => setError(reason.message))
       .finally(() => setReady(true));
   }, [result?.id]);
-  async function show(text, id) {
+  const [follow, setFollow] = useState('');
+  async function show(text, id, parent) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
       const item = id
         ? await api('/answers/' + id)
-        : await api('/ask', 'POST', { question: text });
+        : await api('/ask', 'POST', { question: text, parent_id: parent });
       if (!id)
         setRecent((old) => [{ id: item.id, question: item.question }, ...old]);
+      if (item.id !== result?.id) setFollow('');
       setResult(item);
       window.scrollTo(0, 0);
     } catch (reason) {
@@ -150,6 +152,18 @@ export default function Patient() {
               </small>
               <ReviewBadge status={result.review_status} />
             </div>
+            {result.thread?.length > 0 && (
+              <details style={{marginTop: 16}}>
+                <summary>查看前文（最近 {result.thread.length} 轮）</summary>
+                {result.thread.map(turn => (
+                  <div key={turn.id} style={{borderLeft:'3px solid #8ccdc5',paddingLeft:14,margin:'16px 0'}}>
+                    <strong>{turn.question}</strong>
+                    <p>{turn.response || '等待回复'}</p>
+                    <button className="text" disabled={busy} onClick={() => show(null, turn.id)}>查看这轮依据和反馈</button>
+                  </div>
+                ))}
+              </details>
+            )}
             <h1>{result.question}</h1>
             <p className="notice">
               {result.awaiting
@@ -221,7 +235,23 @@ export default function Patient() {
                 ))}
               </details>
             )}
-            <Feedback id={result.id} />
+            <form style={{padding:'18px 0',borderTop:'1px solid #d8e5e4',marginTop:18}}
+              onSubmit={event => {event.preventDefault(); if (follow.trim()) show(follow.trim(), null, result.id);}}>
+              <label htmlFor="follow"><strong>继续追问</strong></label>
+              <textarea id="follow" rows={3} maxLength={300} value={follow} disabled={busy}
+                style={{width:'100%',margin:'10px 0',boxSizing:'border-box'}}
+                onChange={event => setFollow(event.target.value)}
+                placeholder="可以补充配料、吃法，或接着问刚才的问题" />
+              <div className="row">
+                <button type="button" className="text" disabled={busy} onClick={() => {
+                  setResult(null); setFollow(''); setQuestion(''); setError(''); window.scrollTo(0,0);
+                }}>新话题</button>
+                <button type="submit" className="primary" disabled={busy || !follow.trim()}>
+                  {busy ? '整理中…' : '发送追问'}
+                </button>
+              </div>
+            </form>
+            <Feedback key={result.id} id={result.id} />
           </section>
           <aside className="panel sources">
             <h2>
