@@ -1,5 +1,12 @@
 # 项目决策与提交
 
+## 2026-12-28 · ECS V2 发布记录
+
+基于 43a903b 部署。服务器启用 FYP_LLAMA_GRAMMAR=1、ANSWER_MODE=generative、PROTECTED_DEMO=0，模型按单并发工作。小模型曾将禁用条件反写，现按本机约束输出短中文和引用，额外检查明确禁用条件。所有新生成结果只存护士草稿，患者端显示处理进度和证据。需人工核对、修订后批准，通用问题另行发布才可复用。词项校验不能代替临床审核。此开关需随生产配置保留。
+
+已保留旧项目目录、V1 两个镜像、原模型容器、配置及切换前 SQLite 快照。生产服务使用独立发布目录及 Compose override，勿从旧目录直接重建。当前 Qwen 内存上限 1550 MiB，-b 128 -ub 32 --cache-ram 0，MODEL_MAX_TOKENS=256，MODEL_TEMPERATURE=0.1，REQUEST_TIMEOUT_SECONDS=60，REMOTE_CALLS_PER_MINUTE=12。回退前先暂停写入、另存 V2 现库。使用已留存 V1 镜像和原配置，按需将旧快照恢复至独立卷；不要覆盖新记录，旧版不支持新审核状态。脚本保存在服务器私有目录。
+
+
 ## V2.0 · 2026-12-28
 
 基线 57bceaa。e3a0947 加入迁移与生成，b7bef85 实现身份和审阅流程，c877413 接入页面及受控复用，3edec77 记录回归测试。见 V2_IMPLEMENTATION_LOG.md。

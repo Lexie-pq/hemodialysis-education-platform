@@ -1,5 +1,6 @@
 """Dataset retrieval and shared, single-flight llama.cpp inference."""
 import json
+import os
 import re
 import unicodedata
 from threading import Lock
@@ -68,10 +69,23 @@ def complete(provider, question, cards, instruction="", previous=None):
     if extractive:
         prompt = "仅选择相关原文编号。无充分依据输出0。/no_think"
         body.update(grammar=f"root ::= [0-{len(selected)}]", max_tokens=1, temperature=0)
+    elif os.getenv("FYP_LLAMA_GRAMMAR") == "1":
+        # A short plain-text answer works better on the small CPU model.
+        prompt = ("依据参考资料，直接用简短中文回答患者问题。保留数值、单位、适用条件和不确定性。"
+                  "不编造、不做个体诊疗。只输出回答正文和末尾的资料编号。资料不足只写无依据。/no_think")
+        notes = "\n".join(f"[{c.citation_number}] {c.original_text}" for c in selected)
+        task = f"参考资料：\n{notes}\n患者问题：{question}"
+        if instruction:
+            task += "\n原稿：" + json.dumps(previous, ensure_ascii=False) + "\n护士编辑要求：" + instruction
+        task += "\n请用一两句话回答，末尾标注来源。"
+        body["grammar"] = "\n".join([
+            r'root ::= "无依据" | [\u4e00-\u9fff] [^<>\x00-\x1F\[\]{}]* "[" ref "]"',
+            'ref ::= ' + ' | '.join(json.dumps(str(c.citation_number)) for c in selected),
+        ])
     if cfg.model_name.lower().startswith("qwen"):
         body.update(enable_thinking=False, chat_template_kwargs={"enable_thinking": False})
     body["messages"] = [{"role": "system", "content": prompt},
-                        {"role": "user", "content": json.dumps(context, ensure_ascii=False)}]
+                        {"role": "user", "content": task if "grammar" in body and not extractive else json.dumps(context, ensure_ascii=False)}]
     if not BUSY.acquire(False):
         raise ValueError("Model busy")
     try:
@@ -87,10 +101,22 @@ def complete(provider, question, cards, instruction="", previous=None):
         card = selected[int(raw)-1]
         card.cited = True
         return AnswerText(conclusion=f"{card.original_text} [{raw}]", conditions=card.conditions, population=card.population)
-    data = json.loads(raw)
+    if "grammar" in body:
+        if raw == "无依据" or not re.search(r"\[\d+\]$", raw):
+            return None
+        data = {"conclusion": raw}
+    else:
+        data = json.loads(raw)
     if data == {"answer": None}:
         return None
     answer = AnswerText.model_validate(data)
+    if "grammar" in body:
+        cited_text = "".join(c.original_text for c in selected
+                             if f"[{c.citation_number}]" in answer.conclusion)
+        # Fail closed for explicit prohibitions. Other semantic errors still
+        # require human review before release.
+        if "禁用" in cited_text and not re.search("禁用|不能使用|禁止使用|不得使用", answer.conclusion):
+            return None
     if not quality(answer, selected):
         return None
     if previous:

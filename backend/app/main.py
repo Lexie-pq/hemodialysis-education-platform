@@ -1,4 +1,5 @@
 import hmac
+import os
 import sqlite3
 from collections import deque
 from .workflow import Registration, Action, reuse, publish, category, escalate, notify, current_sources
@@ -236,11 +237,22 @@ def create_app(settings: Settings | None = None):
         if not result:
             result = scope_result() if outside_scope(payload.question) and settings.mode != "offline" else app.state.provider.ask(payload.question)
         with connection(settings.db_path) as db:
+            draft = None
+            if (os.getenv("FYP_LLAMA_GRAMMAR") == "1" and result.answer
+                    and result.disposition in {"generated_local", "generated_ragflow"}):
+                draft = result.answer.model_dump_json()
+                result = result.model_copy(update=dict(answer=None, disposition="evidence_only",
+                    message="AI 草稿待核对，请确认原文的条件、数值和禁忌后再修订。"))
+                for card in result.evidence:
+                    card.cited = False
             answer_id = db.execute(
                 "INSERT INTO answers(owner, question, mode, original, created_at) VALUES (?, ?, ?, ?, ?)",
                 (user["username"], payload.question, settings.mode, result.model_dump_json(), timestamp()),
             ).lastrowid
-            if not result.answer and result.disposition != "evidence_only":
+            if draft:
+                db.execute("INSERT INTO drafts(answer_id,base_version,author,instruction,body,created) VALUES(?,?,?,?,?,?)",
+                           (answer_id,0,"model","待核对的 AI 草稿",draft,timestamp()))
+            if draft or (not result.answer and result.disposition != "evidence_only"):
                 escalate(db, answer_id)
             return record(db, owned_answer(db, answer_id, user))
 
