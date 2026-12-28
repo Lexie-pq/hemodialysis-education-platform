@@ -63,6 +63,8 @@ class Corpus:
         replays = unique(read_rows(directory, "answers.jsonl", Replay), lambda row: (row.question_id, row.style), "replay")
         unique(questions.values(), lambda row: canonical(row.question), "question text")
         for row in questions.values():
+            if len(set(row.reference_evidence_ids)) != len(row.reference_evidence_ids):
+                raise ValueError(f"{row.question_id}: duplicate evidence mapping")
             if not set(row.reference_evidence_ids) <= evidence.keys():
                 raise ValueError(f"{row.question_id}: missing reference evidence")
         for row in replays.values():

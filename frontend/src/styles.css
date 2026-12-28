@@ -595,3 +595,18 @@ fieldset {
     width: 100%;
   }
 }
+
+.stack textarea {
+  width: 100%;
+  min-width: 0;
+}
+.recent small {
+  display: block;
+  color: var(--teal);
+}
+.counts {
+  flex-wrap: wrap;
+}
+.issue {
+  overflow-wrap: anywhere;
+}

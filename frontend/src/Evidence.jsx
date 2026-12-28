@@ -67,7 +67,11 @@ export function EvidenceList({ cards, prefix }) {
     <div className="evidence-list">
       {cards.map((item, index) => (
         <details
-          open={index === 0 && window.matchMedia('(min-width: 1000px)').matches}
+          open={
+            prefix !== 'source' &&
+            index === 0 &&
+            window.matchMedia('(min-width: 1000px)').matches
+          }
           className="evidence"
           tabIndex={-1}
           key={item.citation_number}
@@ -78,9 +82,10 @@ export function EvidenceList({ cards, prefix }) {
             <span>
               <strong>{item.title}</strong>
               <small>
-                {item.document_id} ·{' '}
-                {item.page ? 'PDF 第 ' + item.page + ' 页' : 'PDF 页码未知'} ·{' '}
-                {item.cited ? '回答引用' : '检索候选'}
+                {prefix !== 'source' && item.document_id + ' · '}
+                {item.page
+                  ? 'PDF 第 ' + item.page + ' 页'
+                  : 'PDF 页码未知'} · {item.cited ? '回答引用' : '检索候选'}
               </small>
             </span>
           </summary>
@@ -92,8 +97,12 @@ export function EvidenceList({ cards, prefix }) {
               <dd>{item.population || '资料未标明'}</dd>
               <dt>适用条件</dt>
               <dd>{item.conditions || '请核对完整来源'}</dd>
-              <dt>证据编号</dt>
-              <dd>{item.evidence_id}</dd>
+              {prefix !== 'source' && (
+                <>
+                  <dt>证据编号</dt>
+                  <dd>{item.evidence_id}</dd>
+                </>
+              )}
             </dl>
             {item.doi && <p className="doi">DOI {item.doi}</p>}
             {item.source_url && (

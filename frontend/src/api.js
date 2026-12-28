@@ -22,6 +22,7 @@ export async function api(path, method = 'GET', payload) {
 }
 
 export const feedbackLabels = {
+  unhelpful: '没有帮助',
   helpful: '有帮助',
   unclear: '没看懂',
   explain: '希望护士解释',
@@ -35,6 +36,7 @@ export const modes = {
 };
 
 export const reviewStatuses = {
+  replied: '已回复',
   pending: '待审阅',
   approved: '已通过',
   needs_review: '需要复核',

@@ -1,5 +1,4 @@
 import hmac
-import re
 import sqlite3
 from collections import deque
 from .workflow import Registration, Action, reuse, publish, category, escalate, notify, current_sources
@@ -64,11 +63,14 @@ def record(db, row, include_audit=False):
     result = {
         "id": row["id"], "question": row["question"], "mode": row["mode"], "created_at": row["created_at"],
         **original, "answer": current, "evidence": evidence, "review_status": status,
-        "revised": any(item["revision"] for item in history), "review_version": history[-1]["id"] if history else 0,
+        "review_version": history[-1]["id"] if history else 0,
     }
     result.update(original_answer=original["answer"], revised=current != original["answer"],
                   awaiting=bool(ticket and not ticket["closed"]), reply=ticket["reply"] if ticket else None,
                   modified=history[-1]["created_at"] if history else None)
+    if not include_audit:
+        result["notifications"] = [dict(n) for n in db.execute(
+            "SELECT message, created FROM notifications WHERE answer_id=? ORDER BY id DESC", (row["id"],))]
     if include_audit:
         result["published"] = bool(db.execute("SELECT 1 FROM approved_answers WHERE answer_id=? AND active=1", (row["id"],)).fetchone())
         result["drafts"] = [dict(d) for d in db.execute("SELECT * FROM drafts WHERE answer_id=? ORDER BY id DESC", (row["id"],))]
@@ -133,6 +135,8 @@ def create_app(settings: Settings | None = None):
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
+        if settings.demo and request.client and request.client.host not in {"127.0.0.1", "::1"}:
+            return Response(status_code=403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             # Vite's proxy preserves the browser Host. The backend is loopback-only.
             origin = request.headers.get("origin")
@@ -160,6 +164,7 @@ def create_app(settings: Settings | None = None):
         return {
             "status": "ok",
             "mode": settings.mode,
+            "answer_mode": settings.answer_mode,
             "available": provider.available,
             "data_status": "invalid" if app.state.data_error else "configured" if corpus.evidence else "unconfigured",
             "evidence_count": len(corpus.evidence),
@@ -251,7 +256,7 @@ def create_app(settings: Settings | None = None):
         with connection(settings.db_path) as db:
             return [
                 dict(row) for row in db.execute(
-                    "SELECT id, question, created_at, (SELECT message FROM notifications n "
+                    "SELECT id, question, created_at, (SELECT substr(message,1,24) FROM notifications n "
                     "WHERE n.answer_id=answers.id ORDER BY n.id DESC LIMIT 1) AS notice "
                     "FROM answers WHERE owner = ? ORDER BY id DESC",
                     (user["username"],),
@@ -369,7 +374,7 @@ def create_app(settings: Settings | None = None):
             db.execute("BEGIN IMMEDIATE")
             item = load(db)
             if action == "publish":
-                publish(db,item,app.state.corpus,user,payload.general)
+                publish(db,item,app.state.corpus,user,payload.general,payload.equivalents)
             elif action == "withdraw":
                 db.execute("UPDATE approved_answers SET active=0 WHERE answer_id=?", (answer_id,))
             elif action == "reply":
@@ -377,7 +382,7 @@ def create_app(settings: Settings | None = None):
                     raise HTTPException(409, "请核对待回复状态和内容。")
                 db.execute("UPDATE escalations SET closed=?,reply=?,responder=? WHERE answer_id=?",
                            (timestamp(),payload.text,user["username"],answer_id))
-                notify(db,answer_id,"收到护士回复")
+                notify(db,answer_id,"护士回复 · " + payload.text)
             else:
                 if action == "save":
                     if not payload.text.strip():

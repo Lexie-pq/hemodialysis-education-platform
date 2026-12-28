@@ -28,6 +28,7 @@ function Brand() {
 }
 
 function Login({ onLogin }) {
+  const [register, setRegister] = useState(false);
   const [role, setRole] = useState('patient');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,10 +37,19 @@ function Login({ onLogin }) {
     setBusy(true);
     setError('');
     try {
+      const form = event.currentTarget;
+      const username = form.username.value.trim();
+      const password = form.password.value;
+      if (register)
+        await api('/auth/register', 'POST', {
+          username,
+          password,
+          confirm: form.confirm.value,
+        });
       onLogin(
         await api('/auth/login', 'POST', {
-          username: role,
-          password: event.target.password.value,
+          username,
+          password,
         }),
       );
     } catch (reason) {
@@ -72,7 +82,7 @@ function Login({ onLogin }) {
         </p>
       </section>
       <form className="signin" onSubmit={submit}>
-        <h2>登录平台</h2>
+        <h2>{register ? '注册患者账号' : '登录平台'}</h2>
         <div className="tabs">
           {[
             ['patient', '患者', UserRound],
@@ -84,6 +94,7 @@ function Login({ onLogin }) {
               disabled={busy}
               aria-pressed={role === id}
               onClick={() => {
+                setRegister(false);
                 setRole(id);
                 setError('');
               }}
@@ -94,8 +105,18 @@ function Login({ onLogin }) {
           ))}
         </div>
         <label>
-          演示账号
-          <input readOnly autoComplete="username" value={role} />
+          用户名
+          <input
+            key={role + register}
+            name="username"
+            autoComplete="username"
+            required
+            defaultValue={register ? '' : role}
+            readOnly={role === 'nurse'}
+          />
+          {register && (
+            <small>3–24 个小写字母、数字、汉字或下划线。密码至少 8 位。</small>
+          )}
         </label>
         <label>
           密码
@@ -105,18 +126,41 @@ function Login({ onLogin }) {
             type="password"
             required
             autoComplete="current-password"
-            placeholder="请输入演示密码"
+            placeholder="请输入密码"
           />
         </label>
+        {register && (
+          <label>
+            确认密码
+            <input
+              type="password"
+              name="confirm"
+              autoComplete="new-password"
+              required
+            />
+          </label>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
         <button className="primary" disabled={busy}>
-          {busy ? '登录中…' : '登录'}
+          {busy ? '处理中…' : register ? '注册并登录' : '登录'}
           <ArrowRight />
         </button>
+        {role === 'patient' && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setRegister(!register);
+              setError('');
+            }}
+          >
+            {register ? '返回登录' : '注册患者账号'}
+          </button>
+        )}
         <small>仅供研究演示，请勿填写真实患者信息。</small>
       </form>
     </main>
@@ -167,7 +211,7 @@ function App() {
             <Type />
             {large ? '标准字号' : '大字号'}
           </button>
-          <span className="account">{nurse ? '护士' : '患者'}演示账号</span>
+          <span className="account">{user.username}</span>
           <button
             onClick={async () => {
               try {

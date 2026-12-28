@@ -93,6 +93,17 @@ def complete(provider, question, cards, instruction="", previous=None):
     answer = AnswerText.model_validate(data)
     if not quality(answer, selected):
         return None
+    if previous:
+        prior = " ".join([previous["conclusion"], *previous.get("explanation", [])])
+        revised = " ".join([answer.conclusion, *answer.explanation])
+        def numeric_values(text):
+            return sorted(re.findall(r"\d+(?:\.\d+)?(?:[a-z%·/]+|毫克|克|千卡|毫升)?",
+                                     compact(re.sub(r"\[\d+\]", "", text))))
+        if numeric_values(prior) != numeric_values(revised):
+            return None
+    if any(food in question and not any(food in c.original_text for c in selected)
+           for food in ("香蕉","水果","苹果","牛奶","鸡蛋","西瓜")):
+        return None
     # Preserve source limits independently of model phrasing.
     for field in ("population", "conditions"):
         values = [f"{getattr(c,field)} [{c.citation_number}]" for c in selected if c.cited and getattr(c, field)]

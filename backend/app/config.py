@@ -27,6 +27,7 @@ class Settings:
     temperature: float = 0.2
     answer_mode: str = "generative"
     contact: tuple = ()
+    demo: bool = False
     calls_per_minute: int = 6
 
     @classmethod
@@ -54,7 +55,7 @@ class Settings:
             if origin and not origin.startswith("https://"):
                 raise ValueError("PUBLIC_ORIGIN requires HTTPS")
         return cls(
-            production=production, origin=origin,
+            production=production, origin=origin, demo=demo,
             answer_mode=mode_answer,
             temperature=max(0, min(1, float(get("MODEL_TEMPERATURE", "0.2")))),
             contact=tuple(get("NURSE_CONTACT_" + k, "") for k in ("NAME","PHONE","URL","HOURS")),

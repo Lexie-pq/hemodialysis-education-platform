@@ -29,7 +29,11 @@ function Feedback({ id }) {
             rating,
             comment: event.target.comment.value,
           });
-          setMessage('反馈已保存，护士可查看。');
+          setMessage(
+            rating === 'explain'
+              ? '已提交护士回复队列。'
+              : '反馈已保存，护士可查看。',
+          );
         } catch (error) {
           setMessage(error.message);
         } finally {
@@ -76,6 +80,7 @@ function Feedback({ id }) {
 export default function Patient() {
   const [topic, choose] = useState('potassium');
   const [questions, setQuestions] = useState([]);
+  const [contact, setContact] = useState({});
   const [recent, setRecent] = useState([]);
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState(null);
@@ -83,15 +88,17 @@ export default function Patient() {
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    Promise.all([api('/questions'), api('/answers')])
-      .then(([items, history]) => {
+    if (result) return;
+    Promise.all([api('/questions'), api('/answers'), api('/contact')])
+      .then(([items, history, info]) => {
+        setContact(info);
         setQuestions(items);
         setRecent(history);
         if (items.length) choose(items[0].category);
       })
       .catch((reason) => setError(reason.message))
       .finally(() => setReady(true));
-  }, []);
+  }, [result?.id]);
   async function show(text, id) {
     if (busy) return;
     setBusy(true);
@@ -101,9 +108,7 @@ export default function Patient() {
         ? await api('/answers/' + id)
         : await api('/ask', 'POST', { question: text });
       if (!id)
-        setRecent((old) =>
-          [{ id: item.id, question: item.question }, ...old].slice(0, 10),
-        );
+        setRecent((old) => [{ id: item.id, question: item.question }, ...old]);
       setResult(item);
       window.scrollTo(0, 0);
     } catch (reason) {
@@ -131,12 +136,44 @@ export default function Patient() {
         <div className="split">
           <section className="panel answer">
             <div className="row">
-              <small>{modes[result.mode]}</small>
+              <small>
+                {result.disposition === 'verified'
+                  ? '护士审核答案 · ' +
+                    new Date(result.provenance.approved_at).toLocaleDateString()
+                  : result.revised
+                    ? '护士修订'
+                    : result.disposition === 'offline_replay'
+                      ? '历史回答'
+                      : result.answer
+                        ? '资料整理'
+                        : '查询进度'}
+              </small>
               <ReviewBadge status={result.review_status} />
             </div>
             <h1>{result.question}</h1>
             <p className="notice">
-              {result.revised ? '护士修订稿' : result.message}
+              {result.awaiting
+                ? '已提交护士处理，可在「我的提问」查看进度。'
+                : result.reply
+                  ? '护士已回复'
+                  : result.revised
+                    ? '护士已确认修订'
+                    : result.answer
+                      ? '请结合下方医学依据阅读。'
+                      : '暂时只有相关原文，可联系护士解释。'}
+              {/胸痛|昏迷|呼吸困难|心悸|晕厥|急救|喘不上气|意识|抽搐|胸闷|胸口痛|晕倒/.test(
+                result.question,
+              ) && (
+                <strong>
+                  如出现紧急症状，请立即寻求急救，不要等待平台回复。
+                </strong>
+              )}
+              {result.modified && (
+                <small>
+                  {' '}
+                  · 更新于 {new Date(result.modified).toLocaleString()}
+                </small>
+              )}
             </p>
             {result.answer && (
               <AnswerDetails answer={result.answer} prefix="source" />
@@ -150,6 +187,40 @@ export default function Patient() {
               刷新审阅状态
             </button>
             {error && <p role="alert">{error}</p>}
+            {result.revised && (
+              <details>
+                <summary>原始回答</summary>
+                <AnswerDetails
+                  answer={result.original_answer}
+                  prefix="source"
+                />
+              </details>
+            )}
+            {result.reply && (
+              <p className="notice">护士回复 · {result.reply}</p>
+            )}
+            <details>
+              <summary>联系护士</summary>
+              <p>选择「希望护士解释」并提交反馈，可申请人工回复。</p>
+              <p>
+                {[contact.name, contact.phone, contact.hours]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {contact.url?.startsWith('https://') && (
+                <a href={contact.url}>护士联系页面</a>
+              )}
+            </details>
+            {result.notifications?.length > 0 && (
+              <details>
+                <summary>处理进度与消息</summary>
+                {result.notifications.map((n, i) => (
+                  <p key={i}>
+                    {new Date(n.created).toLocaleString()} · {n.message}
+                  </p>
+                ))}
+              </details>
+            )}
             <Feedback id={result.id} />
           </section>
           <aside className="panel sources">
@@ -185,7 +256,7 @@ export default function Patient() {
             <small>每次独立查询 · 请勿输入个人资料</small>
             <button className="primary" disabled={busy || !question.trim()}>
               <Search />
-              {busy ? '查询中…' : '提问'}
+              {busy ? '正在处理问题…' : '提问'}
             </button>
           </div>
         </form>
@@ -233,7 +304,7 @@ export default function Patient() {
         <aside className="panel recent">
           <h2>
             <History />
-            最近查询
+            我的提问与护士回复
           </h2>
           {ready && !recent.length && (
             <p className="muted">查询后，可在这里查看结果和审阅进度。</p>
@@ -245,7 +316,10 @@ export default function Patient() {
               key={item.id}
               onClick={() => show(null, item.id)}
             >
-              {item.question}
+              <span>
+                {item.question}
+                <small>{item.notice}</small>
+              </span>
               <ChevronRight />
             </button>
           ))}

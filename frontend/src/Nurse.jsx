@@ -24,6 +24,8 @@ const decisions = {
 };
 
 function ReviewForm({ record, onSaved }) {
+  const [formVersion, resetFields] = useState(0);
+  const [editing, setEditing] = useState(record.answer);
   const [decision, setDecision] = useState('needs_review');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -103,7 +105,28 @@ function ReviewForm({ record, onSaved }) {
         </select>
       </label>
       {decision === 'corrected' && (
-        <fieldset>
+        <fieldset key={formVersion}>
+          <button
+            type="button"
+            onClick={() => {
+              resetFields((v) => v + 1);
+              setEditing(record.original.answer);
+            }}
+          >
+            恢复原始回答
+          </button>
+          {record.drafts.map((d) => (
+            <button
+              type="button"
+              key={d.id}
+              onClick={() => {
+                resetFields((v) => v + 1);
+                setEditing(JSON.parse(d.body));
+              }}
+            >
+              采用草稿 #{d.id}
+            </button>
+          ))}
           <legend>修订回答</legend>
           <p className="muted">
             请在相关陈述后填写已有证据编号，例如 [1]。修订后可另行提交审核通过。
@@ -112,7 +135,7 @@ function ReviewForm({ record, onSaved }) {
             核心结论
             <textarea
               name="conclusion"
-              defaultValue={record.answer?.conclusion}
+              defaultValue={editing?.conclusion}
               rows="3"
               required
             />
@@ -121,17 +144,17 @@ function ReviewForm({ record, onSaved }) {
             详细解释
             <textarea
               name="explanation"
-              defaultValue={record.answer?.explanation.join('\n')}
+              defaultValue={editing?.explanation.join('\n')}
               rows="4"
             />
           </label>
           <label>
             适用人群
-            <input name="population" defaultValue={record.answer?.population} />
+            <input name="population" defaultValue={editing?.population} />
           </label>
           <label>
             适用条件
-            <input name="conditions" defaultValue={record.answer?.conditions} />
+            <input name="conditions" defaultValue={editing?.conditions} />
           </label>
         </fieldset>
       )}
@@ -163,6 +186,8 @@ function ReviewForm({ record, onSaved }) {
 }
 
 export default function Nurse() {
+  const [category, setCategory] = useState('');
+  const [order, setOrder] = useState(false);
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
   const [queue, setQueue] = useState([]);
@@ -209,11 +234,18 @@ export default function Nurse() {
     };
   }, [id, refresh]);
 
-  const visible = queue.filter(
-    (item) =>
-      (status === 'all' || item.review_status === status) &&
-      item.question.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  function matches(item, key) {
+    if (key === 'awaiting' || key === 'published') return Boolean(item[key]);
+    return key === 'all' || item.review_status === key;
+  }
+  const visible = [...queue]
+    .sort((a, b) => (order ? a.id - b.id : b.id - a.id))
+    .filter(
+      (item) =>
+        matches(item, status) &&
+        (!category || category === item.category) &&
+        item.question.toLowerCase().includes(search.trim().toLowerCase()),
+    );
   return (
     <main className="workbench">
       <div className="section-title">
@@ -237,22 +269,40 @@ export default function Nurse() {
         </p>
       )}
       <div className="counts">
-        {['pending', 'needs_review', 'approved'].map((key) => (
-          <button
-            key={key}
-            aria-pressed={status === key}
-            onClick={() => setStatus(status === key ? 'all' : key)}
-          >
-            {reviewStatuses[key]}{' '}
-            <strong>
-              {queue.filter((item) => item.review_status === key).length}
-            </strong>
-          </button>
-        ))}
+        {['pending', 'needs_review', 'awaiting', 'approved', 'published'].map(
+          (key) => (
+            <button
+              key={key}
+              aria-pressed={status === key}
+              onClick={() => setStatus(status === key ? 'all' : key)}
+            >
+              {reviewStatuses[key] ||
+                (key === 'awaiting' ? '待人工回复' : '已发布')}{' '}
+              <strong>
+                {queue.filter((item) => matches(item, key)).length}
+              </strong>
+            </button>
+          ),
+        )}
       </div>
       <div className="nurse-grid">
         <section className="panel queue">
           <h2>问答记录</h2>
+          <label>
+            分类
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              <option value="">全部分类</option>
+              {['血钾', '血磷', '营养与其他'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => setOrder(!order)}>
+            {order ? '最早优先' : '最新优先'}
+          </button>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -268,6 +318,8 @@ export default function Nurse() {
               }}
             >
               <option value="all">全部记录</option>
+              <option value="awaiting">待人工回复</option>
+              <option value="published">已发布</option>
               {Object.entries(reviewStatuses)
                 .filter(([key]) => key !== 'not_applicable')
                 .map(([value, label]) => (
@@ -300,6 +352,7 @@ export default function Nurse() {
                 }}
               >
                 <strong>{item.question}</strong>
+                {!!item.awaiting && <small>待人工回复</small>}
                 <span>
                   <ReviewBadge status={item.review_status} />
                   {Boolean(item.has_feedback) && <small>有反馈</small>}
@@ -367,7 +420,9 @@ export default function Nurse() {
                     审阅已保存。
                   </p>
                 )}
-                {record.review_status !== 'not_applicable' && (
+                {!['not_applicable', 'replied'].includes(
+                  record.review_status,
+                ) && (
                   <ReviewForm
                     key={record.id + ':' + record.review_version}
                     record={record}
@@ -382,6 +437,14 @@ export default function Nurse() {
                 )}
               </div>
               <div className="stack" key={'side' + record.id}>
+                <Actions
+                  key={record.id + ':' + record.review_version}
+                  record={record}
+                  update={(item) => {
+                    setRecord((old) => (old?.id === item.id ? item : old));
+                    setRefresh((n) => n + 1);
+                  }}
+                />
                 <aside className="panel sources">
                   <h2>关联证据</h2>
                   {!record.evidence.length && (
@@ -400,6 +463,7 @@ export default function Nurse() {
                   {record.reviews.map((item) => (
                     <details className="audit" key={item.id}>
                       <summary>
+                        版本 #{item.id} · {item.reviewer} ·{' '}
                         {decisions[item.decision]} ·{' '}
                         {new Date(item.created_at).toLocaleString('zh-CN')}
                       </summary>
@@ -436,5 +500,146 @@ export default function Nurse() {
         </div>
       </div>
     </main>
+  );
+}
+
+function Actions({ record, update }) {
+  const [text, setText] = useState('');
+  const [message, setMessage] = useState('');
+  const [equivalents, setEquivalents] = useState(false);
+  const [general, setGeneral] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const latest = record.drafts.find(
+    (d) => d.base_version === record.review_version,
+  );
+  async function send(action) {
+    setBusy(true);
+    try {
+      const result = await api(
+        '/nurse/actions/' + record.id + '/' + action,
+        'POST',
+        {
+          text,
+          general,
+          equivalents,
+          version: record.review_version,
+          draft_id: latest?.id,
+        },
+      );
+      update(result);
+      setText('');
+      setGeneral(false);
+      setMessage('操作已保存');
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="panel stack">
+      <h2>护士处理</h2>
+      {record.reply && <p>上次回复 · {record.reply}</p>}
+      {record.awaiting && <strong>待人工回复</strong>}
+      {record.evidence.length > 0 && (
+        <div className="choices">
+          {[
+            '通俗化表达',
+            '简化回答',
+            '补充注意事项',
+            '检查证据',
+            '优化可读性',
+            '自定义修改',
+          ].map((label) => (
+            <button
+              key={label}
+              onClick={() => setText(label === '自定义修改' ? '' : label)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <label>
+        修改要求、手动草稿或回复内容
+        <textarea
+          maxLength={600}
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      {record.awaiting && (
+        <button
+          className="primary"
+          disabled={busy || !text.trim()}
+          onClick={() => send('reply')}
+        >
+          发送给患者
+        </button>
+      )}
+      {!!record.evidence.length &&
+        !['not_applicable', 'replied'].includes(record.review_status) && (
+          <>
+            <button
+              disabled={busy || !text.trim()}
+              onClick={() => send('assist')}
+            >
+              {latest ? '继续 AI 修改' : 'AI 辅助修改'}
+            </button>
+            <button
+              disabled={busy || !text.trim()}
+              onClick={() => send('save')}
+            >
+              保存为手动草稿
+            </button>
+            {latest && (
+              <>
+                <strong>当前版本与草稿 #{latest.id}</strong>
+                <p>{record.answer?.conclusion || '暂无回答'}</p>
+                <AnswerDetails
+                  answer={JSON.parse(latest.body)}
+                  prefix="nurse-evidence"
+                />
+                <small>
+                  选择「保存修订」后可采用并编辑草稿。审批后才向患者显示。
+                </small>
+              </>
+            )}
+          </>
+        )}
+      {record.published ? (
+        <button disabled={busy} onClick={() => send('withdraw')}>
+          撤销发布
+        </button>
+      ) : (
+        record.review_status === 'approved' &&
+        !!record.review_version &&
+        !record.awaiting && (
+          <>
+            <label className="issue">
+              <input
+                type="checkbox"
+                checked={general}
+                onChange={(e) => setGeneral(e.target.checked)}
+              />
+              确认属于通用题库，适用范围、限制及依据明确，无个人信息
+            </label>
+            <label className="issue">
+              <input
+                type="checkbox"
+                checked={equivalents}
+                onChange={(e) => setEquivalents(e.target.checked)}
+              />
+              允许同义替换（血液透析、做血透与血透，怎样与如何）
+            </label>
+            <button disabled={!general || busy} onClick={() => send('publish')}>
+              发布审核答案
+            </button>
+          </>
+        )
+      )}
+      <span role="status">{busy ? '处理中…' : message}</span>
+    </section>
   );
 }
