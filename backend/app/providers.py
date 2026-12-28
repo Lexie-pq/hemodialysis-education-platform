@@ -73,7 +73,7 @@ def no_result(disposition, message):
 
 
 def outside_scope(question: str) -> bool:
-    risk = re.search(r"急救|昏迷|心脏骤停|晕倒|喘不上气|药量|开药|用药|处方", question)
+    risk = re.search(r"抽搐|意识不清|胸口痛|急救|昏迷|心脏骤停|晕倒|喘不上气|药量|开药|用药|处方", question)
     return not DIET.search(question) or bool(INDIVIDUAL.search(question) or risk)
 
 
@@ -180,7 +180,7 @@ class LocalProvider:
             return ProviderResult(disposition="insufficient", message=NO_MATCH, evidence=cards)
         return ProviderResult(
             disposition="generated_local", message="模型根据本地检索证据生成", answer=answer, evidence=cards,
-            provenance={"model": self.settings.model_name},
+            provenance={"model": self.settings.model_name, "method": self.settings.answer_mode},
         )
 
     def generate(self, question, cards):

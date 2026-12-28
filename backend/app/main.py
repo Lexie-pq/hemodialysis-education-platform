@@ -1,4 +1,10 @@
 import hmac
+import re
+import sqlite3
+from collections import deque
+from .workflow import Registration, Action, reuse, publish, category, escalate, notify, current_sources
+from .extract import complete, FAILURES
+from .schemas import EvidenceCard
 import json
 import secrets
 import time
@@ -14,7 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .config import ROOT, Settings
 from .corpus import Corpus, citation_numbers
 from .database import connection, initialize, password_hash, timestamp, token_hash
-from .providers import LocalProvider, OfflineProvider, RagflowProvider
+from .providers import outside_scope, scope_result, LocalProvider, OfflineProvider, RagflowProvider
 from .schemas import AnswerText, Ask, Feedback, Login, Review
 
 COOKIE = "fyp_demo"
@@ -42,6 +48,14 @@ def record(db, row, include_audit=False):
     status = "pending" if original["disposition"] in REVIEWABLE else "not_applicable"
     if history:
         status = {"corrected": "pending", "approved": "approved", "needs_review": "needs_review"}[history[-1]["decision"]]
+    if not history and original["disposition"] == "verified":
+        status = "approved"
+    ticket = db.execute("SELECT * FROM escalations WHERE answer_id=?", (row["id"],)).fetchone()
+    if ticket and ticket["closed"] and status == "not_applicable":
+        status = "replied"
+    if not include_audit and history:
+        approved = max((i for i,h in enumerate(history) if h["decision"]=="approved"), default=-1)
+        current = next((h["revision"] for h in reversed(history[:approved+1]) if h["revision"]), original["answer"])
     evidence = [dict(item) for item in original["evidence"]]
     if current != original["answer"]:
         cited = citation_numbers(AnswerText.model_validate(current))
@@ -52,7 +66,12 @@ def record(db, row, include_audit=False):
         **original, "answer": current, "evidence": evidence, "review_status": status,
         "revised": any(item["revision"] for item in history), "review_version": history[-1]["id"] if history else 0,
     }
+    result.update(original_answer=original["answer"], revised=current != original["answer"],
+                  awaiting=bool(ticket and not ticket["closed"]), reply=ticket["reply"] if ticket else None,
+                  modified=history[-1]["created_at"] if history else None)
     if include_audit:
+        result["published"] = bool(db.execute("SELECT 1 FROM approved_answers WHERE answer_id=? AND active=1", (row["id"],)).fetchone())
+        result["drafts"] = [dict(d) for d in db.execute("SELECT * FROM drafts WHERE answer_id=? ORDER BY id DESC", (row["id"],))]
         result["original"] = original
         result["reviews"] = history
         result["feedback"] = [
@@ -110,6 +129,8 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(403, "此操作需要护士权限。")
         return user
 
+    attempts = deque()
+
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -118,6 +139,13 @@ def create_app(settings: Settings | None = None):
             expected = settings.origin or f"{request.url.scheme}://{request.headers.get('host')}"
             if origin and origin != expected:
                 return Response(status_code=403)
+        if request.url.path.rstrip("/") in {"/api/auth/login", "/api/auth/register"}:
+            now = time.monotonic()
+            while attempts and now - attempts[0] >= 60:
+                attempts.popleft()
+            if len(attempts) >= 30:
+                return Response(status_code=429)
+            attempts.append(now)
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
@@ -150,6 +178,23 @@ def create_app(settings: Settings | None = None):
             for item in app.state.provider.questions()
         ]
 
+    @app.post("/api/auth/register", status_code=201)
+    def register(payload: Registration):
+        if payload.password != payload.confirm or payload.username in {"patient", "nurse", "admin"}:
+            raise HTTPException(422, "请核对用户名及两次密码。")
+        salt = secrets.token_hex(16)
+        try:
+            with connection(settings.db_path) as db:
+                db.execute("INSERT INTO accounts VALUES (?, 'patient', ?, ?)",
+                           (payload.username, salt, password_hash(payload.password, salt)))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "用户名已使用。")
+        return {"role": "patient"}
+
+    @app.get("/api/contact")
+    def contact(user: Annotated[dict, Depends(identify)]):
+        return dict(zip(("name","phone","url","hours"), settings.contact))
+
     @app.post("/api/auth/login")
     def login(payload: Login, response: Response):
         with connection(settings.db_path) as db:
@@ -181,12 +226,17 @@ def create_app(settings: Settings | None = None):
     def ask(payload: Ask, user: Annotated[dict, Depends(identify)]):
         if user["role"] != "patient":
             raise HTTPException(403, "请使用患者演示账号提交问题。")
-        result = app.state.provider.ask(payload.question)
+        with connection(settings.db_path) as db:
+            result = reuse(db, payload.question, app.state.corpus)
+        if not result:
+            result = scope_result() if outside_scope(payload.question) and settings.mode != "offline" else app.state.provider.ask(payload.question)
         with connection(settings.db_path) as db:
             answer_id = db.execute(
                 "INSERT INTO answers(owner, question, mode, original, created_at) VALUES (?, ?, ?, ?, ?)",
                 (user["username"], payload.question, settings.mode, result.model_dump_json(), timestamp()),
             ).lastrowid
+            if not result.answer and result.disposition != "evidence_only":
+                escalate(db, answer_id)
             return record(db, owned_answer(db, answer_id, user))
 
     @app.get("/api/answers/{answer_id}")
@@ -201,7 +251,9 @@ def create_app(settings: Settings | None = None):
         with connection(settings.db_path) as db:
             return [
                 dict(row) for row in db.execute(
-                    "SELECT id, question FROM answers WHERE owner = ? ORDER BY id DESC LIMIT 10",
+                    "SELECT id, question, created_at, (SELECT message FROM notifications n "
+                    "WHERE n.answer_id=answers.id ORDER BY n.id DESC LIMIT 1) AS notice "
+                    "FROM answers WHERE owner = ? ORDER BY id DESC",
                     (user["username"],),
                 )
             ]
@@ -211,7 +263,12 @@ def create_app(settings: Settings | None = None):
         if user["role"] != "patient":
             raise HTTPException(403, "此操作需要患者权限。")
         with connection(settings.db_path) as db:
+            db.execute("BEGIN IMMEDIATE")
             owned_answer(db, answer_id, user)
+            if payload.rating == "explain":
+                escalate(db, answer_id)
+            db.execute("INSERT INTO feedback_events(answer_id,author,rating,comment,created) VALUES(?,?,?,?,?)",
+                       (answer_id,user["username"],payload.rating,payload.comment,timestamp()))
             db.execute(
                 "INSERT INTO feedback(answer_id, author, rating, comment, created_at) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(answer_id, author) DO UPDATE SET "
@@ -225,13 +282,18 @@ def create_app(settings: Settings | None = None):
             rows = db.execute("""
                 WITH summaries AS (
                     SELECT a.id, a.question, a.mode, a.created_at,
+                        EXISTS(SELECT 1 FROM escalations e WHERE e.answer_id=a.id AND closed IS NULL) AS awaiting,
+                        EXISTS(SELECT 1 FROM approved_answers p WHERE p.answer_id=a.id AND active=1) AS published,
                         CASE r.decision
                             WHEN 'approved' THEN 'approved'
                             WHEN 'needs_review' THEN 'needs_review'
                             WHEN 'corrected' THEN 'pending'
                             ELSE CASE WHEN json_extract(a.original, '$.disposition') IN
                                 ('offline_replay', 'generated_local', 'generated_ragflow', 'evidence_only')
-                                THEN 'pending' ELSE 'not_applicable' END
+                                THEN 'pending'
+                                WHEN json_extract(a.original,'$.disposition')='verified' THEN 'approved'
+                                WHEN EXISTS(SELECT 1 FROM escalations e WHERE e.answer_id=a.id AND closed IS NOT NULL)
+                                THEN 'replied' ELSE 'not_applicable' END
                         END AS review_status,
                         EXISTS(SELECT 1 FROM feedback f WHERE f.answer_id = a.id) AS has_feedback
                     FROM answers a LEFT JOIN reviews r ON r.id = (
@@ -240,17 +302,17 @@ def create_app(settings: Settings | None = None):
                 )
                 SELECT * FROM summaries WHERE ? = 'all' OR review_status = ? ORDER BY id DESC
             """, (status, status)).fetchall()
-            return [dict(row) for row in rows]
+            return [dict(row, category=category(row["question"])) for row in rows]
 
     @app.post("/api/nurse/reviews/{answer_id}", status_code=201)
     def review(answer_id: int, payload: Review, user: Annotated[dict, Depends(nurse)], version: int):
         with connection(settings.db_path) as db:
             db.execute("BEGIN IMMEDIATE")
             row = owned_answer(db, answer_id, user)
-            current = record(db, row)
+            current = record(db, row, True)
             if current["review_version"] != version:
                 raise HTTPException(409, "记录已有新的审阅，请刷新后重试。")
-            if current["review_status"] == "not_applicable":
+            if current["review_status"] in {"not_applicable","replied"}:
                 raise HTTPException(422, "这条记录没有可审阅的回答或证据。")
             if payload.decision == "approved" and current["answer"] is None:
                 raise HTTPException(422, "请先保存有证据支持的修订回答。")
@@ -266,7 +328,64 @@ def create_app(settings: Settings | None = None):
                  json.dumps({**payload.assessments.model_dump(), "error_types": payload.error_types}),
                  payload.reason, payload.revision.model_dump_json() if payload.revision else None, timestamp()),
             )
+            db.execute("UPDATE approved_answers SET active=0 WHERE answer_id=?", (answer_id,))
+            if payload.decision == "approved":
+                db.execute("UPDATE escalations SET closed=? WHERE answer_id=? AND closed IS NULL", (timestamp(),answer_id))
+                notify(db,answer_id,"护士已确认回答")
+            else:
+                notify(db,answer_id,"护士正在复核")
             return record(db, row, include_audit=True)
+
+    @app.post("/api/nurse/actions/{answer_id}/{action}")
+    def act(answer_id: int, action: Literal["publish","withdraw","reply","assist","save"],
+            payload: Action, user: Annotated[dict, Depends(nurse)]):
+        def load(db):
+            item = record(db, owned_answer(db, answer_id, user), True)
+            if payload.version != item["review_version"]:
+                raise HTTPException(409, "版本已变更，请刷新。")
+            return item
+
+        if action == "assist":
+            with connection(settings.db_path) as db:
+                item = load(db)
+            previous = item["answer"]
+            if payload.draft_id is not None:
+                draft = next((d for d in item["drafts"] if d["id"] == payload.draft_id
+                              and d["base_version"] == payload.version), None)
+                if not draft:
+                    raise HTTPException(409, "草稿已过期。")
+                previous = json.loads(draft["body"])
+            if not payload.text.strip() or not current_sources(item["evidence"], app.state.corpus):
+                raise HTTPException(422, "需要修改要求及有效证据。")
+            cards = [EvidenceCard.model_validate(c) for c in item["evidence"]]
+            try:
+                draft = complete(app.state.provider, item["question"], cards, payload.text, previous)
+            except FAILURES:
+                draft = None
+            if not draft:
+                raise HTTPException(503, "模型繁忙、不可用或草稿未通过校验，请手动编辑。")
+            body = draft.model_dump_json()
+        with connection(settings.db_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = load(db)
+            if action == "publish":
+                publish(db,item,app.state.corpus,user,payload.general)
+            elif action == "withdraw":
+                db.execute("UPDATE approved_answers SET active=0 WHERE answer_id=?", (answer_id,))
+            elif action == "reply":
+                if not payload.text.strip() or not item["awaiting"]:
+                    raise HTTPException(409, "请核对待回复状态和内容。")
+                db.execute("UPDATE escalations SET closed=?,reply=?,responder=? WHERE answer_id=?",
+                           (timestamp(),payload.text,user["username"],answer_id))
+                notify(db,answer_id,"收到护士回复")
+            else:
+                if action == "save":
+                    if not payload.text.strip():
+                        raise HTTPException(422, "草稿为空。")
+                    body = AnswerText(conclusion=payload.text).model_dump_json()
+                db.execute("INSERT INTO drafts(answer_id,base_version,author,instruction,body,created) VALUES(?,?,?,?,?,?)",
+                           (answer_id,payload.version,user["username"],payload.text if action=="assist" else "",body,timestamp()))
+            return load(db)
 
     frontend = ROOT / "frontend/dist"
     if (frontend / "index.html").is_file():
