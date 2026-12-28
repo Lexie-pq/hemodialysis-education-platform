@@ -1,5 +1,9 @@
 # Requirements / V0.1
 
+## V2.0 · 2026-12-28
+
+导师关注证据、可读性与人工反馈。本轮增加风险分流、直接回答、保留条件、患者独立历史、受限注册、护士确认后复用。单轮，无自动审批或自动训练。参见 [V2 实施记录](V2_IMPLEMENTATION_LOG.md)。
+
 ## Source priority
 1. Supervisor meeting notes, 26 November 2026: current milestone.
 2. Medical-engineering project application: long-term product and research direction.

@@ -1,5 +1,9 @@
 # 开发日志
 
+## V2.0 · 2026-12-28
+
+已完成增量开发、备份迁移、17 项测试和 Chrome 流程。V2 未替换线上容器。详见 V2_IMPLEMENTATION_LOG.md 和 V2_SERVER_HANDOFF.md。
+
 ## 2026-12-24 · 公网 HTTPS 入口
 
 外部 Chrome 可读取登录页和健康接口（ragflow，9 条证据、9 道题）。在服务器经本机 TLS 入口使用原有两个账号验证登录、Secure Cookie、角色和退出。未再次运行模型推理，未重启主机或强制换证。

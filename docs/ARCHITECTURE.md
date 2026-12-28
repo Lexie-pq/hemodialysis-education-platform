@@ -1,5 +1,9 @@
 # Local-first architecture
 
+## V2.0 · 2026-12-28
+
+SQLite answers.original 保存问题对应初始结果和证据，reviews 追加正式修订与版本事件。drafts 单独存草稿，approved_answers 储存发布快照及生效标志。escalations、notifications、feedback_events 承接回复、消息及反馈记录。使用 BEGIN IMMEDIATE 与版本号防审阅覆盖。RAGFlow dataset 和本地检索共用单次受限生成及草稿校验。原生聊天与离线回放保留兼容路径。
+
 V1.0 deployment path (pending runtime verification): SSH forwarding → loopback Nginx → private FastAPI worker → read-only corpus and SQLite volume. See [deployment](DEPLOYMENT.md). Optional model calls use a rolling per-process limit. Review assessments store optional error types in JSON alongside four ratings. Older records decode with an empty error list.
 
 Browser React/Vite (plain CSS) -> FastAPI -> provider interface -> local TF-IDF / optional remote model or RAGFlow. SQLite stores accounts, answers, feedback and append-only nurse reviews. All run on personal PC except optional model or RAGFlow services. No Docker or new cloud subscription required for the initial shell.
