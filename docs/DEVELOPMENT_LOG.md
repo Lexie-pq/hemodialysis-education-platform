@@ -1,5 +1,10 @@
 # 开发日志
 
+## 2026-12-28 · Qwen3-1.7B 与常见题解读
+
+原容器停机保留，沿用内网与 llama.cpp，单并发，2048 上下文，1800 MiB 上限，CPU 配额 1.3。模型 ggml-org/Qwen3-1.7B-GGUF Q4_K_M，SHA-256 d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5。新 API 镜像 fyp-api:faq17。回退时恢复 before17.yml 为原 Compose 覆盖配置并重建 API，停用并改名当前模型容器，再将 fyp-qwen-06-rollback 改回 fyp-qwen 并启动。无需修改数据库。
+
+
 ## 2026-12-28 · 常见题文献解读
 
 护士已发布答案优先。未命中时按开发题原句读取私有语料目录 faq.json，以 question_id 为键，字段为 question、source（证据 ID）、page、digest（原文 UTF-8 SHA-256）、summary。缺失或不匹配时回到原流程。解读属于待审阅的预写内容，不是模型实时生成或临床审核。历史记录不重写。ECS 临时库关闭模型路径后 9/9 道题经患者接口获得回答及引用，盐类题检查禁用字样，切换 API 后健康检查正常。未做临床验收。

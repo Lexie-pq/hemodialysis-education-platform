@@ -1,5 +1,12 @@
 # 血液透析饮食健康智能宣教平台
 
+## 2026-12-28 · Qwen3-1.7B 与常见题解读
+
+ECS 使用 Qwen3-1.7B Q4_K_M。已发布的护士标准答案优先。9 道开发题中，demo-1、4、8、9 使用筛选后的模型预生成段落，其余 5 道保留预写解读。两种内容均标明来源，未经临床审核。其他问题继续实时检索，生成结果进护士工作台。
+
+在部署目录用 `docker compose exec -T api python -m backend.app.faq_generation demo-1 demo-9` 生成私有候选，可用 --rewrite 传入改写约束。输出不得直接发布。对照原文逐项核对后，在私有语料目录的 faq_generated.json 按题号保存选用的 id、binding、text、model 和 selected_sha256（所选正文 UTF-8 SHA-256）。binding 绑定整个 faq.json 对应行。文件缺失或校验不符时回退预写解读。模型、候选及医学内容不入库。
+
+
 ## 2026-12-28 · 常见题文献解读
 
 护士已发布答案优先。未命中时按开发题原句读取私有语料目录 faq.json，以 question_id 为键，字段为 question、source（证据 ID）、page、digest（原文 UTF-8 SHA-256）、summary。缺失或不匹配时回到原流程。解读属于待审阅的预写内容，不是模型实时生成或临床审核。历史记录不重写。ECS 临时库关闭模型路径后 9/9 道题经患者接口获得回答及引用，盐类题检查禁用字样，切换 API 后健康检查正常。未做临床验收。
