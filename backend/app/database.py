@@ -1,3 +1,4 @@
+import tempfile
 import hashlib
 import hmac
 import secrets
@@ -47,6 +48,26 @@ CREATE TABLE IF NOT EXISTS reviews (
     revision TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS escalations (
+    answer_id INTEGER PRIMARY KEY REFERENCES answers(id), opened TEXT NOT NULL,
+    closed TEXT, reply TEXT, responder TEXT
+);
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY, answer_id INTEGER REFERENCES answers(id), message TEXT, created TEXT
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY, answer_id INTEGER REFERENCES answers(id), base_version INTEGER,
+    author TEXT, instruction TEXT, body TEXT, created TEXT
+);
+CREATE TABLE IF NOT EXISTS approved_answers (
+    id INTEGER PRIMARY KEY, answer_id INTEGER REFERENCES answers(id), version INTEGER REFERENCES reviews(id),
+    normalized TEXT, category TEXT, snapshot TEXT, reviewer TEXT, updated TEXT, active INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS live_standard ON approved_answers(normalized) WHERE active=1;
+CREATE TABLE IF NOT EXISTS feedback_events (
+    id INTEGER PRIMARY KEY, answer_id INTEGER REFERENCES answers(id), author TEXT, rating TEXT, comment TEXT, created TEXT
+);
+PRAGMA user_version=2;
 CREATE INDEX IF NOT EXISTS answers_owner ON answers(owner, id);
 CREATE INDEX IF NOT EXISTS reviews_answer ON reviews(answer_id, id);
 """
@@ -79,11 +100,24 @@ def token_hash(token):
 def initialize(settings: Settings):
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
     with connection(settings.db_path) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > 2:
+            raise ValueError("Newer schema")
+        if version < 2 and db.execute("SELECT 1 FROM sqlite_master WHERE name='answers'").fetchone():
+            with tempfile.NamedTemporaryFile(dir=settings.db_path.parent, prefix="pre-v2-", suffix=".db", delete=False) as file:
+                backup_path = file.name
+            backup = sqlite3.connect(backup_path)
+            try:
+                db.backup(backup)
+                if backup.execute("pragma integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Backup failed")
+            finally:
+                backup.close()
         db.execute("PRAGMA journal_mode = WAL")
-        db.executescript(SCHEMA)
+        db.executescript("BEGIN IMMEDIATE;"+SCHEMA+"COMMIT;")
         for username, password in (("patient", settings.patient_password), ("nurse", settings.nurse_password)):
             account = db.execute("SELECT * FROM accounts WHERE username = ?", (username,)).fetchone()
-            if not password and not account:
+            if not password:
                 continue
             if account and password and hmac.compare_digest(account["password_hash"], password_hash(password, account["salt"])):
                 continue

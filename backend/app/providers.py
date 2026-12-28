@@ -13,7 +13,7 @@ from .config import Settings
 from .corpus import Corpus, canonical, citation_numbers
 from .schemas import AnswerText, EvidenceCard, ProviderResult, Question
 
-DIET = re.compile(r"饮食|膳食|食物|营养|蛋白|吃|摄入|配餐|热量|食盐|钾|磷")
+DIET = re.compile(r"饮食|膳食|食物|营养|蛋白|吃|摄入|配餐|热量|食盐|水果|蔬菜|香蕉|喝|钾|磷")
 INDIVIDUAL = re.compile(r"急诊|胸痛|胸闷|晕厥|呼吸困难|心悸|心慌|心跳|呕吐|意识|停药|改药|加药|剂量|化验单|"
                         r"(?:血钾|血磷|肌酐|磷|钾)[^，。！？]{0,8}\d+(?:\.\d+)?")
 NO_MATCH = "相关证据不足。请尝试常见问题中的其他表述。"
@@ -165,7 +165,7 @@ class LocalProvider:
         ]
         if not cards:
             return no_result("insufficient", NO_MATCH)
-        if not self.model_configured:
+        if not self.model_configured or self.settings.answer_mode == "evidence_only":
             return ProviderResult(
                 disposition="evidence_only", message="生成服务未配置。以下为本地检索到的候选原文。",
                 evidence=cards,
@@ -184,27 +184,8 @@ class LocalProvider:
         )
 
     def generate(self, question, cards):
-        evidence = [row.model_dump(mode="json", exclude={"cited"}) for row in cards]
-        headers = {"Authorization": f"Bearer {self.settings.model_key}"} if self.settings.model_key else {}
-        response = self.remote.post(
-            f"{self.settings.model_url}/chat/completions",
-            headers=headers,
-            timeout=self.settings.timeout,
-            json={
-                "model": self.settings.model_name,
-                "max_tokens": self.settings.max_tokens,
-                **({"enable_thinking": False} if self.settings.model_name.lower().startswith("qwen") else {}),
-                "messages": [
-                    {"role": "system", "content": INSTRUCTION},
-                    {"role": "user", "content": json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False)},
-                ],
-                "stream": False,
-            },
-        )
-        response.raise_for_status()
-        raw = response.json()["choices"][0]["message"]["content"]
-        parsed = json.loads(raw)
-        return None if parsed == {"answer": None} else AnswerText.model_validate(parsed)
+        from .extract import complete
+        return complete(self, question, cards)
 
 
 def grounded(answer: AnswerText, cards: list[EvidenceCard]) -> bool:
@@ -225,6 +206,8 @@ class RagflowProvider:
         self.corpus = corpus
         self.settings = settings
         self.remote = RemoteCalls(settings)
+        from dataclasses import replace
+        self.index = LocalProvider(corpus, replace(settings, model_url=""))
 
     @property
     def available(self):

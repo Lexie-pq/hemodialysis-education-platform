@@ -61,7 +61,7 @@ class EvidenceCard(Evidence):
 
 class ProviderResult(BaseModel):
     disposition: Literal[
-        "offline_replay", "evidence_only", "generated_local", "generated_ragflow",
+        "verified", "offline_replay", "evidence_only", "generated_local", "generated_ragflow",
         "data_missing", "unsupported", "insufficient", "unconfigured",
         "service_error", "out_of_scope",
     ]
@@ -72,7 +72,7 @@ class ProviderResult(BaseModel):
 
 
 class Login(BaseModel):
-    username: Literal["patient", "nurse"]
+    username: Text = Field(max_length=32)
     password: str = Field(min_length=1, max_length=200)
 
 
@@ -81,7 +81,7 @@ class Ask(BaseModel):
 
 
 class Feedback(BaseModel):
-    rating: Literal["helpful", "unclear", "explain", "other"]
+    rating: Literal["helpful", "unhelpful", "unclear", "explain", "other"]
     comment: str = Field(default="", max_length=1000)
 
 

@@ -23,7 +23,10 @@ class Settings:
     timeout: float = 60
     production: bool = False
     origin: str = ""
-    max_tokens: int = 800
+    max_tokens: int = 320
+    temperature: float = 0.2
+    answer_mode: str = "generative"
+    contact: tuple = ()
     calls_per_minute: int = 6
 
     @classmethod
@@ -38,15 +41,24 @@ class Settings:
             raise ValueError("APP_MODE must be offline, local_rag or ragflow")
         production = get("PRODUCTION") == "1"
         origin = get("PUBLIC_ORIGIN", "").rstrip("/")
-        if production:
+        mode_answer = get("ANSWER_MODE", "generative")
+        if mode_answer not in {"generative", "extractive", "evidence_only"}:
+            raise ValueError("Invalid ANSWER_MODE")
+        demo = get("PROTECTED_DEMO") == "1"
+        if demo and (production or origin):
+            raise ValueError("Protected demo requires local-only development")
+        if not demo:
             passwords = [get("DEMO_PATIENT_PASSWORD", ""), get("DEMO_NURSE_PASSWORD", "")]
-            if min(map(len, passwords)) < 12 or passwords[0] == passwords[1]:
+            if (production or any(passwords)) and (min(map(len, passwords)) < 12 or passwords[0] == passwords[1]):
                 raise ValueError("Set distinct demo passwords of at least 12 characters")
             if origin and not origin.startswith("https://"):
                 raise ValueError("PUBLIC_ORIGIN requires HTTPS")
         return cls(
             production=production, origin=origin,
-            max_tokens=max(64, min(1500, int(get("MODEL_MAX_TOKENS", "800")))),
+            answer_mode=mode_answer,
+            temperature=max(0, min(1, float(get("MODEL_TEMPERATURE", "0.2")))),
+            contact=tuple(get("NURSE_CONTACT_" + k, "") for k in ("NAME","PHONE","URL","HOURS")),
+            max_tokens=max(64, min(512, int(get("MODEL_MAX_TOKENS", "320")))),
             calls_per_minute=max(1, min(30, int(get("REMOTE_CALLS_PER_MINUTE", "6")))),
             mode=mode,
             data_dir=ROOT / get("DATA_DIR", "private_data/pilot/normalized"),
