@@ -280,3 +280,97 @@ def test_qwen_timeout_and_rate_budget(settings, monkeypatch):
     assert calls[0]["timeout"] == 3
     assert calls[0]["json"]["max_tokens"] == 257
     assert calls[0]["json"]["enable_thinking"] is False
+
+
+def test_registration_and_reply(settings):
+    account = {"username": "visitor", "password": "fixture-only", "confirm": "fixture-only"}
+    with client(settings) as a, client(settings) as b:
+        assert a.post("/api/auth/register", json={**account, "role":"nurse"}).status_code == 422
+        assert a.post("/api/auth/register", json=account).status_code == 201
+        assert b.post("/api/auth/register", json=account).status_code == 409
+        assert a.post("/api/auth/login", json=account).json()["role"] == "patient"
+        sign_in(b,settings)
+        item = ask(a,"饮食量子卫星")
+        assert item["awaiting"]
+        path = f"/api/answers/{item['id']}"
+        assert b.get(path).status_code == 404
+        sign_in(b,settings,"nurse")
+        action = f"/api/nurse/actions/{item['id']}/reply"
+        assert a.post(action,json={"version":0}).status_code == 403
+        assert b.post(action,json={"version":0,"text":"软件测试回复"}).status_code == 200
+        assert a.get(path).json()["reply"] == "软件测试回复"
+        assert a.get("/api/answers").json()[0]["notice"]
+
+
+def test_dataset_generation_and_publication(settings,monkeypatch):
+    settings = replace(settings, mode="ragflow", ragflow_chat_id="dataset:test", ragflow_key="test",
+                       ragflow_url="http://test.invalid", model_url="http://test.invalid/v1",
+                       model_name="qwen", calls_per_minute=20)
+    source = json.loads((settings.data_dir/"evidence.jsonl").read_text(encoding="utf8"))["original_text"]
+    calls = []
+
+    def stub(url, **kwargs):
+        body = kwargs["json"]
+        calls.append(url)
+        if url.endswith("retrieval"):
+            data = {"code":0,"data":{"chunks":[{"content":"test-chunk  "+source, "similarity":0.9}]}}
+        else:
+            content = "0" if "grammar" in body else json.dumps({"conclusion":"青色方格是软件示例 [1]。"})
+            data = {"choices":[{"message":{"content":content}}]}
+        return httpx.Response(200,request=httpx.Request("POST",url),json=data)
+
+    monkeypatch.setattr(httpx,"post",stub)
+    with client(settings) as a, client(settings) as n:
+        sign_in(a,settings)
+        sign_in(n,settings,"nurse")
+        item = ask(a)
+        assert item["disposition"]=="generated_ragflow" and source not in item["answer"]["conclusion"]
+        aid = item["id"]
+        path = f"/api/nurse/actions/{aid}/"
+        draft = n.post(path+"assist", json={"version":0,"text":"简化"}).json()
+        assert draft["drafts"] and not draft["published"] and draft["review_version"]==0
+        assert n.post(path+"publish",json={"version":0,"general":True}).status_code==422
+        review = n.post(f"/api/nurse/reviews/{aid}?version=0", json={
+            "decision":"approved","assessments":ASSESSMENTS,"reason":"软件验收"}).json()
+        args = {"version":review["review_version"],"general":True,"equivalents":True}
+        assert n.post(path+"publish",json=args).json()["published"]
+        count = len(calls)
+        assert ask(a)["disposition"]=="verified" and len(calls)==count
+        assert ask(a,QUESTION+"血钾低")["disposition"]!="verified"
+        assert not n.post(path+"withdraw",json=args).json()["published"]
+        assert ask(a)["disposition"]!="verified"
+    with client(replace(settings,answer_mode="extractive")) as a:
+        sign_in(a,settings)
+        assert ask(a)["answer"] is None
+
+
+def test_migration_backup(settings):
+    with client(settings) as a:
+        sign_in(a,settings)
+        aid = ask(a)["id"]
+    with connection(settings.db_path) as db:
+        db.execute("DROP TABLE notifications")
+        db.execute("PRAGMA user_version=0")
+    with client(settings) as a:
+        sign_in(a,settings)
+        assert a.get(f"/api/answers/{aid}").json()["question"]==QUESTION
+    assert len(list(settings.db_path.parent.glob("pre-v2-*.db")))==1
+
+
+def test_risk_qualifiers_and_untrusted_output():
+    from backend.app.workflow import equivalent_key
+    from backend.app.extract import quality
+    from backend.app.schemas import AnswerText, EvidenceCard
+    assert equivalent_key("血液透析怎样选食物？") == equivalent_key("做血透如何选食物")
+    assert equivalent_key("血钾偏高") != equivalent_key("血钾偏低")
+    card = EvidenceCard(evidence_id="a", document_id="b", title="测试", citation_number=1,
+                        original_text="青色方格测试为20mg")
+    for bad in ("青色方格是30mg [1]", "青色方格是20kg [1]", "青色方格测试为20mg [1]", "青色方格 [2]"):
+        assert not quality(AnswerText(conclusion=bad), [card])
+
+
+def test_weak_demo_never_in_production(monkeypatch):
+    monkeypatch.setenv("PROTECTED_DEMO","1")
+    monkeypatch.setenv("PRODUCTION","1")
+    with pytest.raises(ValueError):
+        Settings.from_env()
