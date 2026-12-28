@@ -234,6 +234,9 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(403, "请使用患者演示账号提交问题。")
         with connection(settings.db_path) as db:
             result = reuse(db, payload.question, app.state.corpus)
+        if not result and settings.mode == "ragflow" and not outside_scope(payload.question):
+            from .faq import lookup
+            result = lookup(app.state.corpus, settings.data_dir, payload.question)
         if not result:
             result = scope_result() if outside_scope(payload.question) and settings.mode != "offline" else app.state.provider.ask(payload.question)
         with connection(settings.db_path) as db:
