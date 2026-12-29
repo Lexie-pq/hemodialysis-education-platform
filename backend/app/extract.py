@@ -71,8 +71,8 @@ def complete(provider, question, cards, instruction="", previous=None):
         body.update(grammar=f"root ::= [0-{len(selected)}]", max_tokens=1, temperature=0)
     elif os.getenv("FYP_LLAMA_GRAMMAR") == "1":
         # A short plain-text answer works better on the small CPU model.
-        prompt = ("像和患者聊天一样，先直接回答，再给一个可行做法。能回答一部分就先答那部分，指出还缺什么信息。"
-                  "仅用原文，保留条件、禁忌和数值。不做个体诊疗。末尾标资料编号。完全无关才写无依据。/no_think")
+        prompt = ("依据参考资料，直接用简短中文回答患者问题。保留数值、单位、适用条件和不确定性。"
+                  "不编造、不做个体诊疗。只输出回答正文和末尾的资料编号。资料不足只写无依据。/no_think")
         notes = "\n".join(f"[{c.citation_number}] {c.original_text}" for c in selected)
         task = f"参考资料：\n{notes}\n患者问题：{question}"
         if instruction:

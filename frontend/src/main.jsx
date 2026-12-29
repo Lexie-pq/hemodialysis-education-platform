@@ -12,7 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from './api';
-import Nurse from './Nurse';
+import Studio from './Studio';
 import Patient from './Patient';
 import './styles.css';
 
@@ -168,6 +168,7 @@ function Login({ onLogin }) {
 }
 
 function App() {
+  const [size,setSize]=useState(()=>Math.min(24, Math.max(14,Number(localStorage.getItem('nurseSize'))||18)));
   const [user, setUser] = useState(undefined);
   const [error, setError] = useState('');
   const [large, setLarge] = useState(localStorage.getItem('size') === 'large');
@@ -188,6 +189,12 @@ function App() {
     document.documentElement.classList.toggle('large', large);
     localStorage.setItem('size', large ? 'large' : 'normal');
   }, [large]);
+  useEffect(()=>{
+    if(user?.role!=='nurse')return;
+    localStorage.setItem('nurseSize',String(size));
+    document.documentElement.style.fontSize=size+'px';
+    return ()=>{document.documentElement.style.fontSize=''};
+  },[user,size]);
   if (user === undefined) return <main>正在连接平台…</main>;
   if (!user)
     return (
@@ -206,11 +213,11 @@ function App() {
     <>
       <header>
         <div className="bar">
-          <Brand />
-          <button aria-pressed={large} onClick={() => setLarge(!large)}>
+          {nurse ? <div className="brand"><span className="mark"><Leaf/></span>血透宣教助手</div> : <Brand />}
+          {nurse ? <div className="nSize"><label>字号 <input type="range" min={14} max={24} step={1} value={size} onChange={e=>setSize(+e.target.value)} /> {size}px</label><button onClick={()=>setSize(18)}>重置</button></div> : <button aria-pressed={large} onClick={() => setLarge(!large)}>
             <Type />
             {large ? '标准字号' : '大字号'}
-          </button>
+          </button>}
           <span className="account">{user.username}</span>
           <button
             onClick={async () => {
@@ -228,7 +235,7 @@ function App() {
         </div>
       </header>
       {error && <p role="alert">{error}</p>}
-      {nurse ? <Nurse /> : <Patient />}
+      {nurse ? <Studio /> : <Patient />}
       <footer>
         研究演示 · 请勿提交个人信息。个体化饮食与治疗请咨询医护人员。
       </footer>

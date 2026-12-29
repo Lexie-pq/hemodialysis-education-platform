@@ -20,7 +20,7 @@ const criteria = {
 const decisions = {
   approved: '审核通过',
   corrected: '保存修订',
-  needs_review: '标记需要复核',
+  needs_review: '退回补充',
 };
 
 function ReviewForm({ record, onSaved }) {
@@ -87,23 +87,10 @@ function ReviewForm({ record, onSaved }) {
           </label>
         ))}
       </div>
-      <label>
-        处理方式
-        <select
-          value={decision}
-          onChange={(event) => setDecision(event.target.value)}
-        >
-          {Object.entries(decisions).map(([value, title]) => (
-            <option
-              value={value}
-              key={value}
-              disabled={value === 'approved' && !record.answer}
-            >
-              {title}
-            </option>
-          ))}
-        </select>
-      </label>
+      <fieldset><legend>处理方式</legend><div className="sline">
+      {Object.entries(decisions).map(([value,title])=><button type="button" key={value} aria-pressed={decision===value}
+        disabled={value==='approved'&&!record.answer} onClick={()=>setDecision(value)}>{title}</button>)}
+      </div><small>{decision==='corrected'?'保存后仍需审核通过。':decision==='approved'?'确认当前回答，通用答案需另行发布。':'写明原因，记录保留在需要复核列表。'}</small></fieldset>
       {decision === 'corrected' && (
         <fieldset key={formVersion}>
           <button
@@ -185,7 +172,7 @@ function ReviewForm({ record, onSaved }) {
   );
 }
 
-export default function Nurse() {
+export default function Nurse({onDraft}) {
   const [category, setCategory] = useState('');
   const [order, setOrder] = useState(false);
   const [status, setStatus] = useState('all');
@@ -250,7 +237,7 @@ export default function Nurse() {
     <main className="workbench">
       <div className="section-title">
         <div>
-          <h1>护士审阅工作台</h1>
+          <h1>患者反馈与回复</h1>
           <p className="muted">查看问答、证据与患者反馈，记录专业审阅。</p>
         </div>
         <button
@@ -404,6 +391,8 @@ export default function Nurse() {
 
                 <section className="panel">
                   <h2>患者反馈</h2>
+                  <button onClick={onDraft}>整理为通用问题 ›</button>
+                  <small>将打开空白草稿，请手动概括问题，勿复制个人信息。</small>
                   {record.feedback.length ? (
                     record.feedback.map((item) => (
                       <div key={item.id}>

@@ -463,6 +463,9 @@ def create_app(settings: Settings | None = None):
                            (answer_id,payload.version,user["username"],payload.text if action=="assist" else "",body,timestamp()))
             return load(db)
 
+    from .studio import install
+    install(app, nurse, current_db, settings)
+
     frontend = ROOT / "frontend/dist"
     if (frontend / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=frontend / "assets"), name="frontend-assets")
