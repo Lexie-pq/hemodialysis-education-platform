@@ -39,3 +39,11 @@ class StudioTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(saved["status"],"已入库")
                 await change(5,"撤回并修订")
                 self.assertEqual(len((await c.get("/api/studio/history/A1")).json()),6)
+
+    def test_generated_claims(self):
+        from backend.app.studio import unsupported
+        source = ["衣袖宜宽松，以防止内瘘受压。"]
+        self.assertEqual(unsupported("衣袖宽松些，避免压到内瘘。",source), [])
+        self.assertIn("血栓",unsupported("可以降低血栓形成的风险。",source))
+        self.assertIn("2小时",unsupported("每2小时观察。",["每12小时观察。"]))
+        self.assertFalse(unsupported("每２小时观察。",["每2小时观察。"]))
