@@ -11,7 +11,7 @@ from .schemas import AnswerText
 TOPICS = (
     (9, "营养补充|补充营养|蛋白粉|没胃口|没什么胃口|营养剂|营养粉|营养液|吃不下|胃口不好|吃不够"),
     (2, "低钠盐|平衡盐"),
-    (6, "含磷添加|磷酸盐添加|控磷.*加工"),
+    (6, "含磷添加|磷酸盐添加|控磷.*加工|三聚磷酸钠|焦磷酸钠|六偏磷酸钠|配料表.*磷酸"),
     (5, "磷.*吸收|吸收.*磷"),
     (7, "蛋白质|蛋白摄入"),
     (8, "热量|能量需求"),
@@ -62,7 +62,7 @@ def preview(corpus, directory, question, result, provider):
         return next((i for i, part in enumerate(reversed(previous)) if re.search(pattern, part)), len(previous))
     priorities = sorted(TOPICS, key=priority)
     for number, pattern in priorities:
-        if not re.search(pattern, question):
+        if priority((number, pattern)) != -2 and not re.search(pattern, question):
             continue
         q = corpus.questions.get(f"demo-{number}")
         info = lookup(corpus, directory, q.question) if q else None
