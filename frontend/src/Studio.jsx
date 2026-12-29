@@ -39,7 +39,7 @@ function Sources({pack,row,update,readonly}){
         <div className="matches">{!candidates.length&&'没有匹配的片段。'}{candidates.map(([id,r])=>
           <label key={id} className="pick"><input type="checkbox" checked={row[key].includes(id)} onChange={()=>update({[key]:toggle(row[key],id)})}/>
             <span>{r.page==='正文'?'科普': '第 '+r.page+' 页'} · {r.text}…</span></label>)}</div></>}
-      <small>生成时最多选 3 段权威依据。科普仅供表达参考。</small>
+      <small>选 1–3 段权威依据。请逐句核对生成稿，尤其是数字、风险与就医提醒。科普仅供表达参考。</small>
     </>}
     {['refs','support'].map(k=><div key={k}><h3>{k==='refs'?'权威依据':'科普参考'} · {row[k].length}</h3>
       {row[k].map(id=><Passage key={id} id={id} pack={pack} remove={readonly?null:()=>update({[k]:toggle(row[k],id)})}/>)}</div>)}
@@ -49,8 +49,10 @@ function Sources({pack,row,update,readonly}){
 const links={'问答库':'?studio=library','文献提取':'?studio=extract','患者反馈':'?studio=feedback'};
 export default function Studio(){
   const initial=Object.keys(links).find(t=>links[t]===window.location.search)||'问答库';
-  function leaving(e){
-    if((busy&&row)||(dirty&&!window.confirm('还有未保存的修改，确定离开吗？')))e.preventDefault()
+  function navigateTo(e,t){
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;
+    e.preventDefault();
+    go(t);
   }
   const [pack,set]=useState(null),[tab,nav]=useState(initial),[row,edit]=useState(initial==='文献提取'?{...blank}:null);
   const [status,filter]=useState('全部'),[term,search]=useState(''),[section,groupBy]=useState(0),[origin,source]=useState('');
@@ -87,14 +89,14 @@ export default function Studio(){
   const confirmations=[...(!row?.locked?['问题']:[]),'答案','依据','边界'];
   const approved=confirmations.every(s=>checks.includes(s));
   return <div className="studio">
-    <nav>{Object.entries(links).map(([t,url])=><a key={t} href={url} aria-current={tab===t?'page':undefined} onClick={leaving}>{t}</a>)}</nav>
+    <nav>{Object.entries(links).map(([t,url])=><a key={t} href={url} aria-current={tab===t?'page':undefined} onClick={e=>navigateTo(e,t)}>{t}</a>)}</nav>
     {tab==='患者反馈'?<Nurse onDraft={()=>go('文献提取')}/>:<main>
       {error&&<p className="error" role="alert">{error}</p>}
       {notice&&<p className="alert" role="status">{notice}</p>}
       {!pack?(busy?'读取中…':<button onClick={()=>run(async()=>set(await api('/studio')))}>重新读取资料</button>):!row?
       <>
         <div className="sline"><div><h1>血管通路自我管理</h1><small>内瘘护理　 /　护士专用 · 入库内容不会自动推送给患者</small></div>
-        <a className="primary" href={links['文献提取']}>＋ 从文献提取</a></div>
+        <a className="primary" href={links['文献提取']} onClick={e=>navigateTo(e,'文献提取')}>＋ 从文献提取</a></div>
         <section className="sheet catalog">
           <div className="sline"><input aria-label="搜索问答" value={term} placeholder="搜索编号或问题" onChange={e=>search(e.target.value)}/>
             <select aria-label="分组" value={section} onChange={e=>groupBy(Number(e.target.value))}>{groups.map((g,i)=><option key={g} value={i}>{g}</option>)}</select>
