@@ -3,8 +3,8 @@ body:has(.studio){background:#f6f6f1;color:#203c3b;--teal:#106d60;--line:#dce3db
 .nSize input[type=range]{width:7rem;accent-color:#106d60;padding:0}
 body:has(.studio) .bar{flex-wrap:wrap;padding-block:.55rem}
 .studio nav{background:white;justify-content:center;border-bottom:1px solid var(--line)}
-.studio nav button{border-radius:0;border-bottom:3px solid transparent}
-.studio nav button[aria-pressed=true]{border-color:var(--teal);background:white}
+.studio nav a{border-radius:0;border-bottom:3px solid transparent}
+.studio nav a[aria-current=page]{border-color:var(--teal);background:white}
 .studio main{width:min(94%,1520px);margin:auto;padding-top:1.5rem}
 .studio h1{font-size:1.65rem;margin:0 0 .35rem}
 .studio .sline{justify-content:space-between}
@@ -35,4 +35,6 @@ body:has(.studio) .bar{flex-wrap:wrap;padding-block:.55rem}
 .studio .actions{position:sticky;bottom:.5rem;justify-content:flex-end;box-shadow:0 4px 20px #23383412}
 .studio small{color:#526762}
 .studio .counts button{font-size:.92rem;min-height:0;padding:.5rem .9rem}
-@media(max-width:900px){.studio .pair{grid-template-columns:1fr}.studio .actions{position:static}.studio .sheet{padding:.85rem}.studio nav{gap:0}.studio nav button{padding:.5rem}.nSize{gap:0}.nSize input[type=range]{width:5rem}}
+@media(max-width:900px){.studio .pair{grid-template-columns:1fr}.studio .actions{position:static}.studio .sheet{padding:.85rem}.studio nav{gap:0}.studio nav a{padding:.5rem}.nSize{gap:0}.nSize input[type=range]{width:5rem}}
+
+.studio nav a,.studio a.primary{display:inline-block;padding:.72rem .8rem;font-weight:650;text-decoration:none;color:#244642}.studio nav a[aria-current],.studio nav a:hover{color:#00695e;border-color:#00695e}.studio a.primary{background:#00695e;color:white;border-radius:.6rem}
