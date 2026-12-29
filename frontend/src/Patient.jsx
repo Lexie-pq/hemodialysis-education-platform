@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -78,6 +78,7 @@ function Feedback({ id }) {
 }
 
 export default function Patient() {
+  const pending = useRef(false);
   const [topic, choose] = useState('potassium');
   const [questions, setQuestions] = useState([]);
   const [contact, setContact] = useState({});
@@ -94,28 +95,31 @@ export default function Patient() {
         setContact(info);
         setQuestions(items);
         setRecent(history);
-        if (items.length) choose(items[0].category);
+        if (items.length) choose(old => items.some(i=>i.category===old) ? old : items[0].category);
       })
       .catch((reason) => setError(reason.message))
       .finally(() => setReady(true));
   }, [result?.id]);
   const [follow, setFollow] = useState('');
   async function show(text, id, parent) {
-    if (busy) return;
+    if (pending.current) return;
+    if (!id && !text?.trim()) return;
+    pending.current = true;
     setBusy(true);
     setError('');
     try {
       const item = id
         ? await api('/answers/' + id)
-        : await api('/ask', 'POST', { question: text, parent_id: parent });
+        : await api('/ask', 'POST', { question: text.trim(), parent_id: parent });
       if (!id)
         setRecent((old) => [{ id: item.id, question: item.question }, ...old]);
       if (item.id !== result?.id) setFollow('');
       setResult(item);
       window.scrollTo(0, 0);
     } catch (reason) {
-      setError(reason.message);
+      setError(reason.name === 'TypeError' ? '连接中断，请先在我的提问与护士回复中查看记录。' : reason.message);
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -246,7 +250,7 @@ export default function Patient() {
                 <button type="button" className="text" disabled={busy} onClick={() => {
                   setResult(null); setFollow(''); setQuestion(''); setError(''); window.scrollTo(0,0);
                 }}>新话题</button>
-                <button type="submit" className="primary" disabled={busy || !follow.trim()}>
+                <button type="button" onClick={()=>show(follow,null,result.id)} className="primary" disabled={busy || !follow.trim()}>
                   {busy ? '整理中…' : '发送追问'}
                 </button>
               </div>
@@ -267,6 +271,7 @@ export default function Patient() {
   return (
     <main className="home">
       <section className="ask">
+        {busy && <p role="status">正在查找资料，请稍候，无需重复提交。</p>}
         <h1>关于透析饮食，您想了解什么？</h1>
         <form
           onSubmit={(event) => {
@@ -278,13 +283,20 @@ export default function Patient() {
             rows="2"
             maxLength="300"
             aria-label="饮食问题"
+            disabled={busy}
+            onKeyDown={e=>{
+              if ((e.ctrlKey || e.metaKey) && e.key==='Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                show(e.currentTarget.value);
+              }
+            }}
             placeholder="请输入您的饮食问题，例如血钾偏高时如何选盐？"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
           />
           <div className="row">
-            <small>每次独立查询 · 请勿输入个人资料</small>
-            <button className="primary" disabled={busy || !question.trim()}>
+            <small>可按 Ctrl + Enter 提问，回答后可继续追问 · 请勿输入个人资料</small>
+            <button type="button" onClick={()=>show(question)} className="primary" disabled={busy || !question.trim()}>
               <Search />
               {busy ? '正在处理问题…' : '提问'}
             </button>
